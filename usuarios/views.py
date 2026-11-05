@@ -5,6 +5,7 @@ from django.urls import reverse
 from .acceso import DESTINOS, destino_por_rol, requiere_rol
 from .forms import FormularioAcceso
 from .models import Usuario
+from .views_admin import gestion_usuarios  # noqa: F401
 
 
 class AccesoView(LoginView):

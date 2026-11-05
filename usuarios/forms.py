@@ -1,5 +1,8 @@
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm
+from django.core.exceptions import ValidationError
+
+from .models import Usuario
 
 
 ERROR_ACCESO = "No fue posible iniciar sesión. Verifica tu usuario y contraseña."
@@ -30,3 +33,121 @@ class FormularioAcceso(AuthenticationForm):
                     "aria-invalid": "true", "aria-describedby": "error-acceso",
                 })
             raise
+
+
+class FormularioUsuarioAdmin(forms.Form):
+    first_name = forms.CharField(
+        max_length=150,
+        required=True,
+        error_messages={"required": "El nombre completo es obligatorio."},
+        widget=forms.TextInput(
+            attrs={
+                "class": "campo",
+                "placeholder": "Ej. Ana María López",
+                "id": "id_first_name",
+            }
+        ),
+        label="Nombre completo",
+    )
+    username = forms.CharField(
+        max_length=150,
+        required=True,
+        validators=[Usuario.username_validator],
+        error_messages={"required": "La cuenta de usuario es obligatoria."},
+        widget=forms.TextInput(
+            attrs={
+                "class": "campo",
+                "placeholder": "Ej. ana.lopez",
+                "id": "id_username",
+                "autocomplete": "off",
+            }
+        ),
+        label="Cuenta de usuario",
+    )
+    rol = forms.ChoiceField(
+        choices=Usuario.Rol.choices,
+        required=True,
+        error_messages={
+            "required": "El rol es obligatorio.",
+            "invalid_choice": "Selecciona un rol funcional válido.",
+        },
+        widget=forms.Select(attrs={"class": "campo", "id": "id_rol"}),
+        label="Rol",
+    )
+    is_active = forms.CharField(
+        required=False,
+        initial="true",
+        widget=forms.Select(
+            choices=[("true", "Activo"), ("false", "Inactivo")],
+            attrs={"class": "campo", "id": "id_is_active"},
+        ),
+        label="Estado",
+    )
+    password = forms.CharField(
+        required=True,
+        strip=False,
+        error_messages={"required": "La contraseña inicial es obligatoria."},
+        widget=forms.PasswordInput(
+            attrs={
+                "class": "campo",
+                "id": "id_password",
+                "autocomplete": "new-password",
+            }
+        ),
+        label="Contraseña inicial",
+    )
+    password_confirm = forms.CharField(
+        required=True,
+        strip=False,
+        error_messages={"required": "Debes confirmar la contraseña."},
+        widget=forms.PasswordInput(
+            attrs={
+                "class": "campo",
+                "id": "id_password_confirm",
+                "autocomplete": "new-password",
+            }
+        ),
+        label="Confirmar contraseña",
+    )
+
+    def clean_first_name(self):
+        first_name = self.cleaned_data.get("first_name", "").strip()
+        if not first_name:
+            raise ValidationError("El nombre completo es obligatorio.")
+        return first_name
+
+    def clean_username(self):
+        username = self.cleaned_data.get("username", "").strip()
+        if not username:
+            raise ValidationError("La cuenta de usuario es obligatoria.")
+        Usuario.username_validator(username)
+        return username
+
+    def clean_password(self):
+        password = self.cleaned_data.get("password", "")
+        if not password or not password.strip():
+            raise ValidationError("La contraseña inicial es obligatoria.")
+        return password
+
+    def clean_is_active(self):
+        val = self.cleaned_data.get("is_active")
+        if val is None or val == "":
+            return True
+        if isinstance(val, bool):
+            return val
+        s = str(val).strip().lower()
+        if s in ("false", "0", "off", "no", "inactivo"):
+            return False
+        return True
+
+    def clean(self):
+        cleaned_data = super().clean()
+        password = cleaned_data.get("password")
+        password_confirm = cleaned_data.get("password_confirm")
+        if (
+            password is not None
+            and password_confirm is not None
+            and password != password_confirm
+        ):
+            self.add_error("password_confirm", "Las contraseñas no coinciden.")
+        return cleaned_data

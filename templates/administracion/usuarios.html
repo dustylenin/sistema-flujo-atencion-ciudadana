@@ -1,0 +1,172 @@
+{% extends "administracion/base.html" %}
+{% block title %}Gestión de Usuarios{% endblock %}
+{% block ubicacion %}Usuarios{% endblock %}
+
+{% block content %}
+  <div class="titulo-pagina">
+    <div>
+      <p class="ceja">Administración del sistema</p>
+      <h1>Gestión de Usuarios</h1>
+      <p class="introduccion">Administración de cuentas institucionales, roles funcionales y estado de acceso.</p>
+    </div>
+    <button class="boton primario" type="button" id="btn-nuevo-usuario" onclick="document.getElementById('dialog-nuevo-usuario').showModal()">Nuevo usuario</button>
+  </div>
+
+  <section class="tarjeta" aria-labelledby="titulo-usuarios">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+      <h2 id="titulo-usuarios" style="margin: 0;">Usuarios registrados</h2>
+      <button class="boton primario" type="button" onclick="document.getElementById('dialog-nuevo-usuario').showModal()">Nuevo usuario</button>
+    </div>
+    <p class="ayuda">Listado de cuentas registradas, su rol operativo vigente y oficinas asignadas.</p>
+
+    <div class="tabla-contenedor" role="region" aria-label="Catálogo de usuarios" tabindex="0">
+      <table>
+        <caption class="solo-lectores">Usuarios registrados en el sistema</caption>
+        <thead>
+          <tr>
+            <th scope="col">Usuario</th>
+            <th scope="col">Cuenta</th>
+            <th scope="col">Rol</th>
+            <th scope="col">Estado</th>
+            <th scope="col">Oficinas asignadas</th>
+            <th scope="col">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for usuario in usuarios %}
+            <tr>
+              <th scope="row"><strong>{{ usuario.first_name|default:"-" }}</strong></th>
+              <td>{{ usuario.username }}</td>
+              <td>{{ usuario.get_rol_display }}</td>
+              <td>
+                {% if usuario.is_active %}
+                  <span class="estado estado-en-atencion">Activo</span>
+                {% else %}
+                  <span class="estado disponibilidad-en_pausa">Inactivo</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if usuario.asignaciones_activas %}
+                  {% for asignacion in usuario.asignaciones_activas %}{{ asignacion.oficina.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %}
+                {% else %}
+                  -
+                {% endif %}
+              </td>
+              <td>
+                <div class="acciones" style="justify-content: flex-start; gap: 8px;">
+                  <button class="boton secundario" type="button">Editar</button>
+                  <button class="boton secundario" type="button">{% if usuario.is_active %}Desactivar{% else %}Activar{% endif %}</button>
+                </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="6">
+                <p class="aviso" role="status">No hay usuarios registrados en el sistema.</p>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <dialog id="dialog-nuevo-usuario" class="tarjeta" aria-labelledby="titulo-modal" style="max-width: 560px; width: 100%;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+      <h2 id="titulo-modal" style="margin: 0;">Nuevo usuario</h2>
+      <button type="button" class="salir" id="btn-cerrar-modal" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-nuevo-usuario').close()" aria-label="Cerrar modal">✕</button>
+    </div>
+    {% if form.errors %}
+      <div class="error resumen" role="alert" tabindex="-1">
+        <strong>Revisa los datos antes de guardar.</strong>
+        <ul>
+          {% for field in form %}
+            {% for error in field.errors %}
+              <li>{{ field.label }}: {{ error }}</li>
+            {% endfor %}
+          {% endfor %}
+          {% for error in form.non_field_errors %}
+            <li>{{ error }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+    <form method="post" action="{% url 'usuarios:gestion_usuarios' %}">
+      {% csrf_token %}
+      <div class="grupo grupo-campo">
+        <label for="id_first_name">Nombre completo <span aria-hidden="true">*</span></label>
+        <input type="text" name="first_name" id="id_first_name" class="campo" required maxlength="150" placeholder="Ej. Ana María López" value="{{ form.first_name.value|default_if_none:'' }}"{% if form.first_name.errors %} aria-invalid="true"{% endif %}>
+        {% if form.first_name.errors %}
+          <div class="errorlist">{{ form.first_name.errors }}</div>
+        {% endif %}
+      </div>
+      <div class="grupo grupo-campo">
+        <label for="id_username">Cuenta de usuario <span aria-hidden="true">*</span></label>
+        <input type="text" name="username" id="id_username" class="campo" required maxlength="150" placeholder="Ej. ana.lopez" autocomplete="off" value="{{ form.username.value|default_if_none:'' }}"{% if form.username.errors %} aria-invalid="true"{% endif %}>
+        {% if form.username.errors %}
+          <div class="errorlist">{{ form.username.errors }}</div>
+        {% endif %}
+      </div>
+      <div class="dos-columnas">
+        <div class="grupo grupo-campo">
+          <label for="id_rol">Rol <span aria-hidden="true">*</span></label>
+          <select name="rol" id="id_rol" class="campo" required{% if form.rol.errors %} aria-invalid="true"{% endif %}>
+            <option value="" disabled{% if not form.rol.value %} selected{% endif %}>Selecciona un rol</option>
+            {% for valor, etiqueta in roles %}
+              <option value="{{ valor }}"{% if form.rol.value == valor %} selected{% endif %}>{{ etiqueta }}</option>
+            {% endfor %}
+          </select>
+          {% if form.rol.errors %}
+            <div class="errorlist">{{ form.rol.errors }}</div>
+          {% endif %}
+        </div>
+        <div class="grupo grupo-campo">
+          <label for="id_is_active">Estado <span aria-hidden="true">*</span></label>
+          <select name="is_active" id="id_is_active" class="campo"{% if form.is_active.errors %} aria-invalid="true"{% endif %}>
+            <option value="true"{% if form.is_active.value|stringformat:'s' != 'false' and form.is_active.value|stringformat:'s' != 'False' %} selected{% endif %}>Activo</option>
+            <option value="false"{% if form.is_active.value|stringformat:'s' == 'false' or form.is_active.value|stringformat:'s' == 'False' %} selected{% endif %}>Inactivo</option>
+          </select>
+          {% if form.is_active.errors %}
+            <div class="errorlist">{{ form.is_active.errors }}</div>
+          {% endif %}
+        </div>
+      </div>
+      <div class="dos-columnas">
+        <div class="grupo grupo-campo">
+          <label for="id_password">Contraseña inicial <span aria-hidden="true">*</span></label>
+          <input type="password" name="password" id="id_password" class="campo" required autocomplete="new-password" placeholder="Ingresa la contraseña"{% if form.password.errors %} aria-invalid="true"{% endif %}>
+          {% if form.password.errors %}
+            <div class="errorlist">{{ form.password.errors }}</div>
+          {% endif %}
+        </div>
+        <div class="grupo grupo-campo">
+          <label for="id_password_confirm">Confirmar contraseña <span aria-hidden="true">*</span></label>
+          <input type="password" name="password_confirm" id="id_password_confirm" class="campo" required autocomplete="new-password" placeholder="Repite la contraseña"{% if form.password_confirm.errors %} aria-invalid="true"{% endif %}>
+          {% if form.password_confirm.errors %}
+            <div class="errorlist">{{ form.password_confirm.errors }}</div>
+          {% endif %}
+        </div>
+      </div>
+      <div class="acciones" style="margin-top: 24px;">
+        <button type="button" class="boton secundario" onclick="document.getElementById('dialog-nuevo-usuario').close()">Cancelar</button>
+        <button type="submit" class="boton primario">Guardar usuario</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", function() {
+      var modal = document.getElementById("dialog-nuevo-usuario");
+      if (modal) {
+        modal.addEventListener("click", function(event) {
+          if (event.target === modal) {
+            modal.close();
+          }
+        });
+        {% if form.errors %}
+          modal.showModal();
+        {% endif %}
+      }
+    });
+  </script>
+{% endblock %}

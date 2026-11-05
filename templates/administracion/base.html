@@ -18,7 +18,7 @@
       <nav aria-label="Navegación de Administrador">
         <p class="rol">Administrador</p>
         <a class="nav-enlace{% if seccion == 'resumen' or pagina == 'resumen' %} nav-activa{% endif %}" href="{% url 'usuarios:administracion' %}"{% if seccion == 'resumen' or pagina == 'resumen' %} aria-current="page"{% endif %}>Resumen</a>
-        <a class="nav-enlace{% if seccion == 'usuarios' or pagina == 'usuarios' %} nav-activa{% endif %}" href="#usuarios"{% if seccion == 'usuarios' or pagina == 'usuarios' %} aria-current="page"{% endif %}>Usuarios</a>
+        <a class="nav-enlace{% if seccion == 'usuarios' or pagina == 'usuarios' %} nav-activa{% endif %}" href="{% url 'usuarios:gestion_usuarios' %}"{% if seccion == 'usuarios' or pagina == 'usuarios' %} aria-current="page"{% endif %}>Usuarios</a>
         <a class="nav-enlace{% if seccion == 'oficinas' or pagina == 'oficinas' %} nav-activa{% endif %}" href="{% url 'oficinas:gestion_oficinas' %}"{% if seccion == 'oficinas' or pagina == 'oficinas' %} aria-current="page"{% endif %}>Oficinas</a>
         <a class="nav-enlace{% if seccion == 'tramites' or pagina == 'tramites' %} nav-activa{% endif %}" href="{% url 'tramites:gestion_tramites' %}"{% if seccion == 'tramites' or pagina == 'tramites' %} aria-current="page"{% endif %}>Trámites</a>
         <a class="nav-enlace{% if seccion == 'asignaciones' or pagina == 'asignaciones' %} nav-activa{% endif %}" href="#asignaciones"{% if seccion == 'asignaciones' or pagina == 'asignaciones' %} aria-current="page"{% endif %}>Asignaciones</a>
