@@ -2,6 +2,8 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.db.models.functions import Lower, Trim
 
+from usuarios.models import Usuario
+
 from .models import Oficina
 
 
@@ -63,3 +65,46 @@ class FormularioOficina(forms.Form):
         if s in ("false", "0", "off", "no"):
             return False
         return True
+
+
+class FormularioAsignacionOperador(forms.Form):
+    operador_id = forms.IntegerField(
+        required=True,
+        error_messages={
+            "required": "Selecciona un operador activo.",
+            "invalid": "El operador seleccionado no es válido.",
+        },
+        label="Operador",
+    )
+    oficinas = forms.ModelMultipleChoiceField(
+        queryset=Oficina.objects.filter(activo=True),
+        required=False,
+        error_messages={
+            "invalid_choice": "Una o más oficinas seleccionadas no están activas o no existen.",
+            "invalid_pk_value": "La selección de oficinas contiene identificadores inválidos.",
+        },
+        label="Oficinas disponibles",
+    )
+
+    def __init__(self, *args, **kwargs):
+        if args and hasattr(args[0], "copy"):
+            data = args[0].copy()
+            if "oficina_ids" in data and "oficinas" not in data:
+                if hasattr(data, "getlist") and hasattr(data, "setlist"):
+                    data.setlist("oficinas", data.getlist("oficina_ids"))
+                else:
+                    data["oficinas"] = data["oficina_ids"]
+            args = (data,) + args[1:]
+        super().__init__(*args, **kwargs)
+        self.fields["oficinas"].queryset = Oficina.objects.filter(activo=True).order_by("nombre")
+
+    def clean_operador_id(self):
+        operador_id = self.cleaned_data["operador_id"]
+        operador = Usuario.objects.filter(pk=operador_id).first()
+        if operador is None:
+            raise ValidationError("El operador seleccionado no existe.")
+        if operador.rol != Usuario.Rol.OPERADOR:
+            raise ValidationError("La cuenta seleccionada no corresponde a un operador.")
+        if not operador.is_active:
+            raise ValidationError("El operador seleccionado está desactivado.")
+        return operador

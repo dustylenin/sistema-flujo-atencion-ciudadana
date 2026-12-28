@@ -58,11 +58,12 @@ class AsignacionOperadorOficina(RegistroServicio):
 
 
 class EventoAsignacion(RegistroServicio):
-    """Historial durable de creación/reactivación, no auditoría global."""
+    """Historial durable de creación/reactivación/desactivación, no auditoría global."""
 
     class Operacion(models.TextChoices):
         CREACION = "CREACION", "Creación"
         REACTIVACION = "REACTIVACION", "Reactivación"
+        DESACTIVACION = "DESACTIVACION", "Desactivación"
 
     asignacion = models.ForeignKey(
         AsignacionOperadorOficina, on_delete=models.PROTECT, related_name="eventos"
@@ -71,7 +72,7 @@ class EventoAsignacion(RegistroServicio):
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="eventos_asignaciones"
     )
     fecha = models.DateTimeField(default=timezone.now, editable=False)
-    operacion = models.CharField(max_length=12, choices=Operacion.choices)
+    operacion = models.CharField(max_length=15, choices=Operacion.choices)
     activo_anterior = models.BooleanField(null=True)
     activo_nuevo = models.BooleanField()
 
@@ -84,6 +85,10 @@ class EventoAsignacion(RegistroServicio):
                     | models.Q(
                         operacion="REACTIVACION", activo_anterior=False,
                         activo_anterior__isnull=False, activo_nuevo=True,
+                    )
+                    | models.Q(
+                        operacion="DESACTIVACION", activo_anterior=True,
+                        activo_anterior__isnull=False, activo_nuevo=False,
                     )
                 ),
                 name="oficinas_eventoasignacion_estados_coherentes",

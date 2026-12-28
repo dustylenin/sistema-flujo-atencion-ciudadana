@@ -1,0 +1,272 @@
+{% extends "administracion/base.html" %}
+{% block title %}Asignación de oficinas{% endblock %}
+{% block ubicacion %}Asignaciones{% endblock %}
+
+{% block content %}
+  <div class="titulo-pagina">
+    <div>
+      <p class="ceja">Administración del sistema</p>
+      <h1>Asignación de oficinas</h1>
+      <p class="introduccion">Gestiona qué oficinas puede atender cada operador.</p>
+    </div>
+    <button class="boton primario" type="button" id="btn-asignar-oficinas">Asignar oficinas</button>
+  </div>
+
+  <section class="tarjeta" aria-labelledby="titulo-filtros">
+    <h2 id="titulo-filtros">Filtros de búsqueda</h2>
+    <p class="ayuda">Filtra operadores por nombre, cuenta de usuario o estado de la cuenta.</p>
+    <form method="get" action="{% url 'usuarios:gestion_asignaciones' %}">
+      <div class="dos-columnas">
+        <div class="grupo grupo-campo">
+          <label for="filtro-q">Buscar operador</label>
+          <input type="search" id="filtro-q" name="q" class="campo" placeholder="Nombre o cuenta de usuario" value="{{ filtro_q }}">
+        </div>
+        <div class="grupo grupo-campo">
+          <label for="filtro-estado">Estado de la cuenta</label>
+          <select id="filtro-estado" name="estado" class="campo">
+            <option value="todos"{% if filtro_estado == 'todos' %} selected{% endif %}>Todos</option>
+            <option value="activo"{% if filtro_estado == 'activo' %} selected{% endif %}>Activo</option>
+            <option value="desactivado"{% if filtro_estado == 'desactivado' %} selected{% endif %}>Desactivado</option>
+          </select>
+        </div>
+      </div>
+      <div class="acciones" style="margin-top: 20px;">
+        {% if filtro_q or filtro_estado != 'todos' %}
+          <a class="boton secundario" href="{% url 'usuarios:gestion_asignaciones' %}">Limpiar filtros</a>
+        {% endif %}
+        <button class="boton primario" type="submit">Aplicar filtros</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-operadores">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 8px;">
+      <h2 id="titulo-operadores" style="margin: 0;">Operadores y sus oficinas</h2>
+      <button class="boton primario" type="button" data-abrir-asignacion>Asignar oficinas</button>
+    </div>
+    <p class="ayuda">Consulta las oficinas activas de cada operador y el último cambio registrado.</p>
+
+    <div class="tabla-contenedor" role="region" aria-label="Operadores y sus oficinas" tabindex="0">
+      <table>
+        <caption class="solo-lectores">Operadores y sus oficinas asignadas</caption>
+        <thead>
+          <tr>
+            <th scope="col">Operador</th>
+            <th scope="col">Estado de la cuenta</th>
+            <th scope="col">Oficinas asignadas</th>
+            <th scope="col">Último cambio</th>
+            <th scope="col">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for operador in operadores %}
+            <tr>
+              <th scope="row">
+                <strong>{{ operador.first_name|default:operador.username }}</strong>
+                <span class="dato-secundario">{{ operador.username }}</span>
+              </th>
+              <td>
+                {% if operador.is_active %}
+                  <span class="estado estado-en-atencion">Activo</span>
+                {% else %}
+                  <span class="estado disponibilidad-en_pausa">Desactivado</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if operador.asignaciones_activas %}
+                  <strong>{{ operador.asignaciones_activas|length }} {% if operador.asignaciones_activas|length == 1 %}oficina{% else %}oficinas{% endif %}</strong>
+                  <span class="dato-secundario">{% for asignacion in operador.asignaciones_activas %}{{ asignacion.oficina.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+                {% else %}
+                  <span class="dato-secundario">Sin asignar</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if operador.ultimo_evento %}
+                  {{ operador.ultimo_evento.fecha|date:"d/m/Y H:i" }}
+                  <span class="dato-secundario">{{ operador.ultimo_evento.get_operacion_display }} · {{ operador.ultimo_evento.actor.first_name|default:operador.ultimo_evento.actor.username }}</span>
+                {% else %}
+                  -
+                {% endif %}
+              </td>
+              <td>
+                <div class="acciones" style="justify-content: flex-start; gap: 8px;">
+                  {% if operador.is_active %}
+                    <button
+                      class="boton secundario"
+                      type="button"
+                      data-editar-operador="{{ operador.pk }}"
+                      data-oficinas="{{ operador.oficinas_activas_ids_csv }}"
+                    >Editar oficinas</button>
+                  {% else %}
+                    <a class="boton secundario" href="{% url 'usuarios:gestion_usuarios' %}">Ir a Usuarios</a>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="5">
+                <p class="aviso" role="status">No hay operadores que coincidan con los criterios de búsqueda.</p>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-referencia">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;">
+      <div>
+        <h2 id="titulo-referencia" style="margin: 0;">Referencia rápida de cuentas</h2>
+        <p class="ayuda" style="margin: 6px 0 0;">Para crear, activar o desactivar cuentas de operadores, administra el módulo de Usuarios.</p>
+      </div>
+      <a class="boton secundario" href="{% url 'usuarios:gestion_usuarios' %}">Ver usuarios</a>
+    </div>
+  </section>
+
+  <dialog id="dialog-asignar-oficinas" class="tarjeta" aria-labelledby="titulo-modal" style="max-width: 600px; width: 100%;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+      <h2 id="titulo-modal" style="margin: 0;">Asignar oficinas</h2>
+      <button type="button" class="salir" id="btn-cerrar-modal" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-asignar-oficinas').close()" aria-label="Cerrar modal">✕</button>
+    </div>
+    {% if form.errors %}
+      <div class="error resumen" role="alert" tabindex="-1">
+        <strong>Revisa los datos antes de guardar.</strong>
+        <ul>
+          {% for field in form %}
+            {% for error in field.errors %}
+              <li>{{ field.label }}: {{ error }}</li>
+            {% endfor %}
+          {% endfor %}
+          {% for error in form.non_field_errors %}
+            <li>{{ error }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+    <form method="post" action="{% url 'usuarios:gestion_asignaciones' %}" id="form-asignar-oficinas">
+      {% csrf_token %}
+      <div class="grupo grupo-campo">
+        <label for="id_operador_id">Operador <span aria-hidden="true">*</span></label>
+        <select name="operador_id" id="id_operador_id" class="campo" required{% if form.operador_id.errors %} aria-invalid="true"{% endif %}>
+          <option value="">Selecciona un operador activo</option>
+          {% for operador in operadores_activos %}
+            <option value="{{ operador.pk }}"{% if operador_seleccionado_id == operador.pk|stringformat:'s' %} selected{% endif %}>{{ operador.first_name|default:operador.username }} ({{ operador.username }})</option>
+          {% endfor %}
+        </select>
+        {% if form.operador_id.errors %}
+          <div class="errorlist">{{ form.operador_id.errors }}</div>
+        {% endif %}
+      </div>
+
+      <div class="grupo grupo-campo">
+        <label>Oficinas disponibles</label>
+        <p class="ayuda">Selecciona las oficinas que el operador podrá atender. Las oficinas desmarcadas quedarán desactivadas.</p>
+        {% if oficinas_activas %}
+          <div role="group" aria-label="Oficinas disponibles" style="max-height: 300px; overflow-y: auto; padding-right: 4px;">
+            {% for oficina in oficinas_activas %}
+              <label for="id_oficina_{{ oficina.pk }}" style="display: flex; align-items: flex-start; gap: 12px; padding: 12px; border: 1px solid #e4dfdc; border-radius: 6px; margin-bottom: 10px; font-weight: normal; cursor: pointer;">
+                <input
+                  type="checkbox"
+                  name="oficinas"
+                  id="id_oficina_{{ oficina.pk }}"
+                  value="{{ oficina.pk }}"
+                  style="margin-top: 4px; width: 18px; height: 18px; flex-shrink: 0;"
+                  {% if oficina.pk|stringformat:'s' in oficinas_seleccionadas_ids %}checked{% endif %}
+                >
+                <span style="flex: 1;">
+                  <strong>{{ oficina.nombre }}</strong>
+                  <span class="estado estado-en-atencion" style="margin-left: 8px; font-size: 12px;">Activa</span>
+                  <span class="dato-secundario">
+                    {% if oficina.tramites_activos %}
+                      Trámites: {% for tramite in oficina.tramites_activos %}{{ tramite.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %}
+                    {% else %}
+                      Sin trámites activos registrados
+                    {% endif %}
+                  </span>
+                </span>
+              </label>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="aviso" role="status">No hay oficinas activas disponibles para asignar.</p>
+        {% endif %}
+        {% if form.oficinas.errors %}
+          <div class="errorlist">{{ form.oficinas.errors }}</div>
+        {% endif %}
+      </div>
+
+      <div class="acciones" style="margin-top: 24px;">
+        <button type="button" class="boton secundario" onclick="document.getElementById('dialog-asignar-oficinas').close()">Cancelar</button>
+        <button type="submit" class="boton primario">Guardar asignaciones</button>
+      </div>
+    </form>
+  </dialog>
+
+  {{ asignaciones_por_operador|json_script:"asignaciones-operadores-data" }}
+  <script>
+    document.addEventListener("DOMContentLoaded", function() {
+      var modal = document.getElementById("dialog-asignar-oficinas");
+      var selectOperador = document.getElementById("id_operador_id");
+      var tituloModal = document.getElementById("titulo-modal");
+      var checkboxes = modal ? Array.prototype.slice.call(modal.querySelectorAll('input[name="oficinas"]')) : [];
+      var dataScript = document.getElementById("asignaciones-operadores-data");
+      var asignaciones = dataScript ? JSON.parse(dataScript.textContent) : {};
+
+      function marcarOficinas(ids) {
+        var activos = new Set((ids || []).map(String));
+        checkboxes.forEach(function(cb) {
+          cb.checked = activos.has(String(cb.value));
+        });
+      }
+
+      function abrirModalNuevo() {
+        if (!modal) return;
+        if (tituloModal) tituloModal.textContent = "Asignar oficinas";
+        if (selectOperador) selectOperador.value = "";
+        marcarOficinas([]);
+        modal.showModal();
+      }
+
+      var btnPrincipal = document.getElementById("btn-asignar-oficinas");
+      if (btnPrincipal) {
+        btnPrincipal.addEventListener("click", abrirModalNuevo);
+      }
+      document.querySelectorAll("[data-abrir-asignacion]").forEach(function(btn) {
+        btn.addEventListener("click", abrirModalNuevo);
+      });
+
+      document.querySelectorAll("[data-editar-operador]").forEach(function(btn) {
+        btn.addEventListener("click", function() {
+          if (!modal) return;
+          var operadorId = btn.getAttribute("data-editar-operador");
+          var oficinasAttr = btn.getAttribute("data-oficinas") || "";
+          var ids = asignaciones[operadorId] || (oficinasAttr ? oficinasAttr.split(",") : []);
+          if (tituloModal) tituloModal.textContent = "Editar oficinas";
+          if (selectOperador) selectOperador.value = operadorId;
+          marcarOficinas(ids);
+          modal.showModal();
+        });
+      });
+
+      if (selectOperador) {
+        selectOperador.addEventListener("change", function() {
+          var operadorId = selectOperador.value;
+          marcarOficinas(asignaciones[operadorId] || []);
+        });
+      }
+
+      if (modal) {
+        modal.addEventListener("click", function(event) {
+          if (event.target === modal) {
+            modal.close();
+          }
+        });
+        {% if abrir_modal %}
+          modal.showModal();
+        {% endif %}
+      }
+    });
+  </script>
+{% endblock %}

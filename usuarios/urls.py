@@ -3,6 +3,7 @@ from django.urls import path
 from folios import views as recepcion_views
 from folios import views_operador as operador_views
 from oficinas import views as oficinas_views
+from oficinas import views_asignaciones as asignaciones_views
 from tramites import views as tramites_views
 
 from . import views, views_admin
@@ -27,4 +28,5 @@ urlpatterns = [
     path("administracion/usuarios/", views_admin.gestion_usuarios, name="gestion_usuarios"),
     path("administracion/oficinas/", oficinas_views.gestion_oficinas, name="admin_oficinas"),
     path("administracion/tramites/", tramites_views.gestion_tramites, name="admin_tramites"),
+    path("administracion/asignaciones/", asignaciones_views.gestion_asignaciones, name="gestion_asignaciones"),
 ]
