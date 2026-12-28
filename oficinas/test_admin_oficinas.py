@@ -173,3 +173,115 @@ class AdminOficinasViewTests(CatalogosPostgreSQLTestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "El nombre debe tener contenido")
+
+    def test_administrador_get_filtros_q_y_estado(self):
+        oficina_activa = Oficina.objects.create(nombre="Registro Civil", activo=True)
+        oficina_inactiva = Oficina.objects.create(nombre="Registro Vehicular", activo=False)
+        oficina_otra = Oficina.objects.create(nombre="Catastro Municipal", activo=True)
+
+        self.client.force_login(self.admin)
+
+        resp_q = self.client.get(self.url, {"q": "registro"})
+        self.assertEqual(resp_q.status_code, 200)
+        self.assertEqual(
+            list(resp_q.context["oficinas"]),
+            [oficina_activa, oficina_inactiva],
+        )
+        self.assertContains(resp_q, "Limpiar filtros")
+
+        resp_activas = self.client.get(self.url, {"estado": "activa"})
+        self.assertEqual(
+            list(resp_activas.context["oficinas"]),
+            [oficina_otra, oficina_activa],
+        )
+
+        resp_inactivas = self.client.get(self.url, {"estado": "inactiva"})
+        self.assertEqual(list(resp_inactivas.context["oficinas"]), [oficina_inactiva])
+
+        resp_combinado = self.client.get(self.url, {"q": "REGISTRO", "estado": "activa"})
+        self.assertEqual(list(resp_combinado.context["oficinas"]), [oficina_activa])
+
+    def test_administrador_post_editar_oficina_exitosa(self):
+        oficina = Oficina.objects.create(nombre="Obras Públicas", activo=True)
+        editar_url = reverse("oficinas:editar_oficina", args=[oficina.pk])
+
+        self.client.force_login(self.admin)
+        response = self.client.post(
+            editar_url,
+            {"nombre": "Obras Públicas y Servicios", "activo": "false"},
+        )
+        self.assertRedirects(response, self.url)
+
+        oficina.refresh_from_db()
+        self.assertEqual(oficina.nombre, "Obras Públicas y Servicios")
+        self.assertFalse(oficina.activo)
+
+        # Permite conservar el mismo nombre cambiando mayúsculas sin chocar consigo misma
+        resp_mismo_nombre = self.client.post(
+            editar_url,
+            {"nombre": "OBRAS PÚBLICAS Y SERVICIOS"},
+        )
+        self.assertRedirects(resp_mismo_nombre, self.url)
+        oficina.refresh_from_db()
+        self.assertEqual(oficina.nombre, "OBRAS PÚBLICAS Y SERVICIOS")
+        self.assertFalse(oficina.activo)
+
+    def test_administrador_post_editar_oficina_rechaza_vacio_y_duplicado(self):
+        oficina1 = Oficina.objects.create(nombre="Tesorería", activo=True)
+        Oficina.objects.create(nombre="Contraloría", activo=True)
+        editar_url = reverse("oficinas:editar_oficina", args=[oficina1.pk])
+
+        self.client.force_login(self.admin)
+
+        resp_vacio = self.client.post(editar_url, {"nombre": "   "})
+        self.assertEqual(resp_vacio.status_code, 200)
+        self.assertContains(resp_vacio, "El nombre debe tener contenido")
+        self.assertContains(resp_vacio, 'id="dialog-editar-oficina"')
+        oficina1.refresh_from_db()
+        self.assertEqual(oficina1.nombre, "Tesorería")
+
+        resp_duplicado = self.client.post(editar_url, {"nombre": "  contraloría  "})
+        self.assertEqual(resp_duplicado.status_code, 200)
+        self.assertContains(resp_duplicado, "Ya existe una oficina con este nombre")
+        oficina1.refresh_from_db()
+        self.assertEqual(oficina1.nombre, "Tesorería")
+
+    def test_administrador_post_cambiar_estado_oficina_alterna_sin_eliminar(self):
+        oficina = Oficina.objects.create(nombre="Atención Juvenil", activo=True)
+        estado_url = reverse("oficinas:cambiar_estado_oficina", args=[oficina.pk])
+
+        self.client.force_login(self.admin)
+
+        resp_desactivar = self.client.post(estado_url)
+        self.assertRedirects(resp_desactivar, self.url)
+        oficina.refresh_from_db()
+        self.assertFalse(oficina.activo)
+
+        resp_activar = self.client.post(estado_url)
+        self.assertRedirects(resp_activar, self.url)
+        oficina.refresh_from_db()
+        self.assertTrue(oficina.activo)
+        self.assertEqual(Oficina.objects.filter(pk=oficina.pk).count(), 1)
+
+    def test_editar_y_estado_oficina_rechazan_get_405_y_roles_no_autorizados(self):
+        oficina = Oficina.objects.create(nombre="Archivo Histórico", activo=True)
+        editar_url = reverse("oficinas:editar_oficina", args=[oficina.pk])
+        estado_url = reverse("oficinas:cambiar_estado_oficina", args=[oficina.pk])
+
+        # Anónimo redirige a login
+        self.assertRedirects(self.client.post(editar_url, {"nombre": "Otro"}), reverse("usuarios:login"))
+        self.assertRedirects(self.client.post(estado_url), reverse("usuarios:login"))
+
+        # Roles no administrador reciben 403
+        for usuario in (self.operador, self.recepcion):
+            self.client.force_login(usuario)
+            self.assertEqual(self.client.post(editar_url, {"nombre": "Otro"}).status_code, 403)
+            self.assertEqual(self.client.post(estado_url).status_code, 403)
+
+        # GET como administrador recibe 405 Method Not Allowed
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(editar_url).status_code, 405)
+        self.assertEqual(self.client.get(estado_url).status_code, 405)
+        oficina.refresh_from_db()
+        self.assertEqual(oficina.nombre, "Archivo Histórico")
+        self.assertTrue(oficina.activo)

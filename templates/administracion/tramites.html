@@ -12,8 +12,44 @@
     <button class="boton primario" type="button" id="btn-nuevo-tramite" onclick="document.getElementById('dialog-nuevo-tramite').showModal()">Nuevo trámite</button>
   </div>
 
+  <section class="tarjeta" aria-labelledby="titulo-filtros">
+    <h2 id="titulo-filtros">Filtros de búsqueda</h2>
+    <p class="ayuda">Filtra trámites por nombre, estado o oficina responsable.</p>
+    <form method="get" action="{% url 'tramites:gestion_tramites' %}">
+      <div class="dos-columnas">
+        <div class="grupo grupo-campo">
+          <label for="filtro-q">Buscar trámite</label>
+          <input type="search" id="filtro-q" name="q" class="campo" placeholder="Nombre del trámite" value="{{ filtro_q }}">
+        </div>
+        <div class="grupo grupo-campo">
+          <label for="filtro-estado">Estado</label>
+          <select id="filtro-estado" name="estado" class="campo">
+            <option value="todos"{% if filtro_estado == 'todos' %} selected{% endif %}>Todos</option>
+            <option value="activo"{% if filtro_estado == 'activo' %} selected{% endif %}>Activo</option>
+            <option value="inactivo"{% if filtro_estado == 'inactivo' %} selected{% endif %}>Inactivo</option>
+          </select>
+        </div>
+      </div>
+      <div class="grupo grupo-campo">
+        <label for="filtro-oficina">Oficina responsable</label>
+        <select id="filtro-oficina" name="oficina" class="campo">
+          <option value=""{% if not filtro_oficina %} selected{% endif %}>Todas</option>
+          {% for oficina in oficinas_filtro %}
+            <option value="{{ oficina.pk }}"{% if filtro_oficina == oficina.pk|stringformat:'s' %} selected{% endif %}>{{ oficina.nombre }}{% if not oficina.activo %} (Inactiva){% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="acciones" style="margin-top: 20px;">
+        {% if filtro_q or filtro_estado != 'todos' or filtro_oficina %}
+          <a class="boton secundario" href="{% url 'tramites:gestion_tramites' %}">Limpiar filtros</a>
+        {% endif %}
+        <button class="boton primario" type="submit">Aplicar filtros</button>
+      </div>
+    </form>
+  </section>
+
   <section class="tarjeta" aria-labelledby="titulo-tramites">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px;">
       <h2 id="titulo-tramites" style="margin: 0;">Trámites registrados</h2>
       <button class="boton primario" type="button" onclick="document.getElementById('dialog-nuevo-tramite').showModal()">Nuevo trámite</button>
     </div>
@@ -44,15 +80,32 @@
               <td>{{ tramite.oficina.nombre }}</td>
               <td>
                 <div class="acciones" style="justify-content: flex-start; gap: 8px;">
-                  <button class="boton secundario" type="button">Editar</button>
-                  <button class="boton secundario" type="button">{% if tramite.activo %}Desactivar{% else %}Activar{% endif %}</button>
+                  <button
+                    class="boton secundario"
+                    type="button"
+                    data-editar-tramite="{{ tramite.pk }}"
+                    data-nombre="{{ tramite.nombre }}"
+                    data-activo="{% if tramite.activo %}true{% else %}false{% endif %}"
+                    data-oficina-nombre="{{ tramite.oficina.nombre }}"
+                    data-editar-url="{% url 'tramites:editar_tramite' tramite.pk %}"
+                  >Editar</button>
+                  <form method="post" action="{% url 'tramites:cambiar_estado_tramite' tramite.pk %}" style="margin: 0;">
+                    {% csrf_token %}
+                    <button class="boton secundario" type="submit">{% if tramite.activo %}Desactivar{% else %}Activar{% endif %}</button>
+                  </form>
                 </div>
               </td>
             </tr>
           {% empty %}
             <tr>
               <td colspan="4">
-                <p class="aviso" role="status">No hay trámites registrados en el sistema.</p>
+                <p class="aviso" role="status">
+                  {% if filtro_q or filtro_estado != 'todos' or filtro_oficina %}
+                    No se encontraron trámites que coincidan con los filtros aplicados.
+                  {% else %}
+                    No hay trámites registrados en el sistema.
+                  {% endif %}
+                </p>
               </td>
             </tr>
           {% endfor %}
@@ -126,17 +179,103 @@
     </form>
   </dialog>
 
+  <dialog id="dialog-editar-tramite" class="tarjeta" aria-labelledby="titulo-modal-editar" style="max-width: 540px; width: 100%;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+      <h2 id="titulo-modal-editar" style="margin: 0;">Editar trámite</h2>
+      <button type="button" class="salir" id="btn-cerrar-modal-editar" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-editar-tramite').close()" aria-label="Cerrar modal">✕</button>
+    </div>
+    {% if form_editar.errors %}
+      <div class="error resumen" role="alert" tabindex="-1">
+        <strong>Revisa los datos antes de guardar.</strong>
+        <ul>
+          {% for field in form_editar %}
+            {% for error in field.errors %}
+              <li>{{ field.label }}: {{ error }}</li>
+            {% endfor %}
+          {% endfor %}
+          {% for error in form_editar.non_field_errors %}
+            <li>{{ error }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+    <form method="post" id="form-editar-tramite" action="{% if tramite_editando %}{% url 'tramites:editar_tramite' tramite_editando.pk %}{% endif %}">
+      {% csrf_token %}
+      <div class="grupo grupo-campo">
+        <label for="id_editar_nombre">Nombre <span aria-hidden="true">*</span></label>
+        <input type="text" name="nombre" id="id_editar_nombre" class="campo" required maxlength="150" placeholder="Ej. Licencia de conducir" value="{% if form_editar.is_bound %}{{ form_editar.nombre.value|default_if_none:'' }}{% elif tramite_editando %}{{ tramite_editando.nombre }}{% endif %}"{% if form_editar.nombre.errors %} aria-invalid="true"{% endif %}>
+        {% if form_editar.nombre.errors %}
+          <div class="errorlist">{{ form_editar.nombre.errors }}</div>
+        {% endif %}
+      </div>
+      <div class="grupo grupo-campo">
+        <label for="id_editar_oficina_nombre">Oficina responsable</label>
+        <input type="text" id="id_editar_oficina_nombre" class="campo" value="{% if tramite_editando %}{{ tramite_editando.oficina.nombre }}{% endif %}" disabled readonly>
+        <p class="ayuda">La oficina responsable queda fija desde la creación del trámite y no puede modificarse.</p>
+      </div>
+      <div class="grupo grupo-campo">
+        <label for="id_editar_activo">Estado</label>
+        <select name="activo" id="id_editar_activo" class="campo">
+          <option value="true"{% if form_editar.is_bound %}{% if form_editar.activo.value|stringformat:'s' != 'false' %} selected{% endif %}{% elif not tramite_editando or tramite_editando.activo %} selected{% endif %}>Activo</option>
+          <option value="false"{% if form_editar.is_bound %}{% if form_editar.activo.value|stringformat:'s' == 'false' %} selected{% endif %}{% elif tramite_editando and not tramite_editando.activo %} selected{% endif %}>Inactivo</option>
+        </select>
+        {% if form_editar.activo.errors %}
+          <div class="errorlist">{{ form_editar.activo.errors }}</div>
+        {% endif %}
+      </div>
+      <div class="acciones" style="margin-top: 24px;">
+        <button type="button" class="boton secundario" onclick="document.getElementById('dialog-editar-tramite').close()">Cancelar</button>
+        <button type="submit" class="boton primario">Guardar cambios</button>
+      </div>
+    </form>
+  </dialog>
+
   <script>
     document.addEventListener("DOMContentLoaded", function() {
-      var modal = document.getElementById("dialog-nuevo-tramite");
-      if (modal) {
-        modal.addEventListener("click", function(event) {
-          if (event.target === modal) {
-            modal.close();
+      var modalCrear = document.getElementById("dialog-nuevo-tramite");
+      var modalEditar = document.getElementById("dialog-editar-tramite");
+      var formEditar = document.getElementById("form-editar-tramite");
+      var inputEditarNombre = document.getElementById("id_editar_nombre");
+      var inputEditarOficina = document.getElementById("id_editar_oficina_nombre");
+      var selectEditarActivo = document.getElementById("id_editar_activo");
+
+      if (modalCrear) {
+        modalCrear.addEventListener("click", function(event) {
+          if (event.target === modalCrear) {
+            modalCrear.close();
           }
         });
-        {% if form.errors %}
-          modal.showModal();
+        {% if abrir_modal_crear or form.errors %}
+          modalCrear.showModal();
+        {% endif %}
+      }
+
+      document.querySelectorAll("[data-editar-tramite]").forEach(function(btn) {
+        btn.addEventListener("click", function() {
+          if (!modalEditar || !formEditar) return;
+          formEditar.setAttribute("action", btn.getAttribute("data-editar-url") || "");
+          if (inputEditarNombre) {
+            inputEditarNombre.value = btn.getAttribute("data-nombre") || "";
+            inputEditarNombre.removeAttribute("aria-invalid");
+          }
+          if (inputEditarOficina) {
+            inputEditarOficina.value = btn.getAttribute("data-oficina-nombre") || "";
+          }
+          if (selectEditarActivo) {
+            selectEditarActivo.value = btn.getAttribute("data-activo") === "false" ? "false" : "true";
+          }
+          modalEditar.showModal();
+        });
+      });
+
+      if (modalEditar) {
+        modalEditar.addEventListener("click", function(event) {
+          if (event.target === modalEditar) {
+            modalEditar.close();
+          }
+        });
+        {% if abrir_modal_editar or form_editar.errors %}
+          modalEditar.showModal();
         {% endif %}
       }
     });

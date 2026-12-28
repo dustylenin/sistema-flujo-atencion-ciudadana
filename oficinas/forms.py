@@ -43,15 +43,20 @@ class FormularioOficina(forms.Form):
         label="Estado",
     )
 
+    def __init__(self, *args, oficina_id=None, **kwargs):
+        self.oficina_id = oficina_id
+        super().__init__(*args, **kwargs)
+
     def clean_nombre(self):
         nombre = self.cleaned_data.get("nombre", "").strip()
         if not nombre:
             raise ValidationError("El nombre debe tener contenido.")
-        if (
-            Oficina.objects.annotate(n_lower=Lower(Trim("nombre")))
-            .filter(n_lower=nombre.lower())
-            .exists()
-        ):
+        qs = Oficina.objects.annotate(n_lower=Lower(Trim("nombre"))).filter(
+            n_lower=nombre.lower()
+        )
+        if self.oficina_id is not None:
+            qs = qs.exclude(pk=self.oficina_id)
+        if qs.exists():
             raise ValidationError("Ya existe una oficina con este nombre.")
         return nombre
 
@@ -62,7 +67,29 @@ class FormularioOficina(forms.Form):
         if isinstance(val, bool):
             return val
         s = str(val).strip().lower()
-        if s in ("false", "0", "off", "no"):
+        if s in ("false", "0", "off", "no", "inactiva"):
+            return False
+        return True
+
+
+class FormularioEditarOficina(FormularioOficina):
+    activo = forms.CharField(
+        required=False,
+        widget=forms.Select(
+            choices=[("true", "Activa"), ("false", "Inactiva")],
+            attrs={"class": "campo", "id": "id_editar_activo"},
+        ),
+        label="Estado",
+    )
+
+    def clean_activo(self):
+        val = self.cleaned_data.get("activo")
+        if val is None or val == "":
+            return None
+        if isinstance(val, bool):
+            return val
+        s = str(val).strip().lower()
+        if s in ("false", "0", "off", "no", "inactiva"):
             return False
         return True
 

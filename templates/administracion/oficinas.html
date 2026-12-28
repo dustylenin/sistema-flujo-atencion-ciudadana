@@ -12,8 +12,35 @@
     <button class="boton primario" type="button" id="btn-nueva-oficina" onclick="document.getElementById('dialog-nueva-oficina').showModal()">Nueva oficina</button>
   </div>
 
+  <section class="tarjeta" aria-labelledby="titulo-filtros">
+    <h2 id="titulo-filtros">Filtros de búsqueda</h2>
+    <p class="ayuda">Filtra oficinas por nombre o estado actual en el catálogo.</p>
+    <form method="get" action="{% url 'oficinas:gestion_oficinas' %}">
+      <div class="dos-columnas">
+        <div class="grupo grupo-campo">
+          <label for="filtro-q">Buscar oficina</label>
+          <input type="search" id="filtro-q" name="q" class="campo" placeholder="Nombre de la oficina" value="{{ filtro_q }}">
+        </div>
+        <div class="grupo grupo-campo">
+          <label for="filtro-estado">Estado</label>
+          <select id="filtro-estado" name="estado" class="campo">
+            <option value="todos"{% if filtro_estado == 'todos' %} selected{% endif %}>Todos</option>
+            <option value="activa"{% if filtro_estado == 'activa' %} selected{% endif %}>Activa</option>
+            <option value="inactiva"{% if filtro_estado == 'inactiva' %} selected{% endif %}>Inactiva</option>
+          </select>
+        </div>
+      </div>
+      <div class="acciones" style="margin-top: 20px;">
+        {% if filtro_q or filtro_estado != 'todos' %}
+          <a class="boton secundario" href="{% url 'oficinas:gestion_oficinas' %}">Limpiar filtros</a>
+        {% endif %}
+        <button class="boton primario" type="submit">Aplicar filtros</button>
+      </div>
+    </form>
+  </section>
+
   <section class="tarjeta" aria-labelledby="titulo-oficinas">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px;">
       <h2 id="titulo-oficinas" style="margin: 0;">Oficinas registradas</h2>
       <button class="boton primario" type="button" onclick="document.getElementById('dialog-nueva-oficina').showModal()">Nueva oficina</button>
     </div>
@@ -46,15 +73,31 @@
               <td>{{ oficina.asignaciones_operadores.count }}</td>
               <td>
                 <div class="acciones" style="justify-content: flex-start; gap: 8px;">
-                  <button class="boton secundario" type="button">Editar</button>
-                  <button class="boton secundario" type="button">{% if oficina.activo %}Desactivar{% else %}Activar{% endif %}</button>
+                  <button
+                    class="boton secundario"
+                    type="button"
+                    data-editar-oficina="{{ oficina.pk }}"
+                    data-nombre="{{ oficina.nombre }}"
+                    data-activo="{% if oficina.activo %}true{% else %}false{% endif %}"
+                    data-editar-url="{% url 'oficinas:editar_oficina' oficina.pk %}"
+                  >Editar</button>
+                  <form method="post" action="{% url 'oficinas:cambiar_estado_oficina' oficina.pk %}" style="margin: 0;">
+                    {% csrf_token %}
+                    <button class="boton secundario" type="submit">{% if oficina.activo %}Desactivar{% else %}Activar{% endif %}</button>
+                  </form>
                 </div>
               </td>
             </tr>
           {% empty %}
             <tr>
               <td colspan="5">
-                <p class="aviso" role="status">No hay oficinas registradas en el sistema.</p>
+                <p class="aviso" role="status">
+                  {% if filtro_q or filtro_estado != 'todos' %}
+                    No se encontraron oficinas que coincidan con los filtros aplicados.
+                  {% else %}
+                    No hay oficinas registradas en el sistema.
+                  {% endif %}
+                </p>
               </td>
             </tr>
           {% endfor %}
@@ -116,17 +159,94 @@
     </form>
   </dialog>
 
+  <dialog id="dialog-editar-oficina" class="tarjeta" aria-labelledby="titulo-modal-editar" style="max-width: 540px; width: 100%;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+      <h2 id="titulo-modal-editar" style="margin: 0;">Editar oficina</h2>
+      <button type="button" class="salir" id="btn-cerrar-modal-editar" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-editar-oficina').close()" aria-label="Cerrar modal">✕</button>
+    </div>
+    {% if form_editar.errors %}
+      <div class="error resumen" role="alert" tabindex="-1">
+        <strong>Revisa los datos antes de guardar.</strong>
+        <ul>
+          {% for field in form_editar %}
+            {% for error in field.errors %}
+              <li>{{ field.label }}: {{ error }}</li>
+            {% endfor %}
+          {% endfor %}
+          {% for error in form_editar.non_field_errors %}
+            <li>{{ error }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+    <form method="post" id="form-editar-oficina" action="{% if oficina_editando %}{% url 'oficinas:editar_oficina' oficina_editando.pk %}{% endif %}">
+      {% csrf_token %}
+      <div class="grupo grupo-campo">
+        <label for="id_editar_nombre">Nombre <span aria-hidden="true">*</span></label>
+        <input type="text" name="nombre" id="id_editar_nombre" class="campo" required maxlength="150" placeholder="Ej. Licencias y Tránsito" value="{% if form_editar.is_bound %}{{ form_editar.nombre.value|default_if_none:'' }}{% elif oficina_editando %}{{ oficina_editando.nombre }}{% endif %}"{% if form_editar.nombre.errors %} aria-invalid="true"{% endif %}>
+        {% if form_editar.nombre.errors %}
+          <div class="errorlist">{{ form_editar.nombre.errors }}</div>
+        {% endif %}
+      </div>
+      <div class="grupo grupo-campo">
+        <label for="id_editar_activo">Estado</label>
+        <select name="activo" id="id_editar_activo" class="campo">
+          <option value="true"{% if form_editar.is_bound %}{% if form_editar.activo.value|stringformat:'s' != 'false' %} selected{% endif %}{% elif not oficina_editando or oficina_editando.activo %} selected{% endif %}>Activa</option>
+          <option value="false"{% if form_editar.is_bound %}{% if form_editar.activo.value|stringformat:'s' == 'false' %} selected{% endif %}{% elif oficina_editando and not oficina_editando.activo %} selected{% endif %}>Inactiva</option>
+        </select>
+        {% if form_editar.activo.errors %}
+          <div class="errorlist">{{ form_editar.activo.errors }}</div>
+        {% endif %}
+      </div>
+      <div class="acciones" style="margin-top: 24px;">
+        <button type="button" class="boton secundario" onclick="document.getElementById('dialog-editar-oficina').close()">Cancelar</button>
+        <button type="submit" class="boton primario">Guardar cambios</button>
+      </div>
+    </form>
+  </dialog>
+
   <script>
     document.addEventListener("DOMContentLoaded", function() {
-      var modal = document.getElementById("dialog-nueva-oficina");
-      if (modal) {
-        modal.addEventListener("click", function(event) {
-          if (event.target === modal) {
-            modal.close();
+      var modalCrear = document.getElementById("dialog-nueva-oficina");
+      var modalEditar = document.getElementById("dialog-editar-oficina");
+      var formEditar = document.getElementById("form-editar-oficina");
+      var inputEditarNombre = document.getElementById("id_editar_nombre");
+      var selectEditarActivo = document.getElementById("id_editar_activo");
+
+      if (modalCrear) {
+        modalCrear.addEventListener("click", function(event) {
+          if (event.target === modalCrear) {
+            modalCrear.close();
           }
         });
-        {% if form.errors %}
-          modal.showModal();
+        {% if abrir_modal_crear or form.errors %}
+          modalCrear.showModal();
+        {% endif %}
+      }
+
+      document.querySelectorAll("[data-editar-oficina]").forEach(function(btn) {
+        btn.addEventListener("click", function() {
+          if (!modalEditar || !formEditar) return;
+          formEditar.setAttribute("action", btn.getAttribute("data-editar-url") || "");
+          if (inputEditarNombre) {
+            inputEditarNombre.value = btn.getAttribute("data-nombre") || "";
+            inputEditarNombre.removeAttribute("aria-invalid");
+          }
+          if (selectEditarActivo) {
+            selectEditarActivo.value = btn.getAttribute("data-activo") === "false" ? "false" : "true";
+          }
+          modalEditar.showModal();
+        });
+      });
+
+      if (modalEditar) {
+        modalEditar.addEventListener("click", function(event) {
+          if (event.target === modalEditar) {
+            modalEditar.close();
+          }
+        });
+        {% if abrir_modal_editar or form_editar.errors %}
+          modalEditar.showModal();
         {% endif %}
       }
     });
