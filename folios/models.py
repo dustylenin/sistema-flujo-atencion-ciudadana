@@ -40,6 +40,7 @@ class Folio(RegistroFolioServicio):
         EN_ATENCION = "EN_ATENCION", "En atención"
         FINALIZADO = "FINALIZADO", "Finalizado"
         DENEGADO = "DENEGADO", "Denegado"
+        AUSENTE = "AUSENTE", "Ausente"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     nombre_completo = models.TextField(validators=[validar_nombre_completo])
@@ -75,6 +76,7 @@ class Folio(RegistroFolioServicio):
                     | models.Q(estado="LLAMADO", operador_responsable__isnull=False, inicio_atencion__isnull=True)
                     | models.Q(estado="EN_ATENCION", operador_responsable__isnull=False, inicio_atencion__isnull=False)
                     | models.Q(estado__in=["FINALIZADO", "DENEGADO"], operador_responsable__isnull=True, inicio_atencion__isnull=False)
+                    | models.Q(estado="AUSENTE", operador_responsable__isnull=True, inicio_atencion__isnull=True)
                 ),
                 name="folios_folio_estado_responsable",
             ),
@@ -103,13 +105,16 @@ class EventoFolio(RegistroFolioServicio):
         LLAMADO = "LLAMADO", "Llamado"
         INICIO = "INICIO", "Inicio de atención"
         RESOLUCION = "RESOLUCION", "Resolución"
+        EDICION_CIUDADANO = "EDICION_CIUDADANO", "Edición de datos del ciudadano"
+        TRASLADO = "TRASLADO", "Traslado de oficina/trámite"
+        CIERRE_AUSENCIA = "CIERRE_AUSENCIA", "Cierre por ausencia"
 
     folio = FoliosForeignKey(Folio, on_delete=models.PROTECT, related_name="eventos")
     actor = FoliosForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="eventos_folios"
     )
     fecha = models.DateTimeField(editable=False)
-    operacion = models.CharField(max_length=12, choices=Operacion.choices)
+    operacion = models.CharField(max_length=20, choices=Operacion.choices)
     estado_anterior = models.CharField(max_length=12, null=True)
     estado_nuevo = models.CharField(max_length=12)
     datos_iniciales = models.JSONField(null=True, blank=True)
@@ -156,6 +161,25 @@ class EventoFolio(RegistroFolioServicio):
                         estado_anterior="EN_ATENCION", estado_nuevo__in=["FINALIZADO", "DENEGADO"],
                         datos_iniciales__isnull=False, operador_responsable__isnull=False,
                         actor=models.F("operador_responsable"),
+                        asignacion_autorizante__isnull=True, oficina_contexto__isnull=False,
+                    )
+                    | models.Q(
+                        operacion="EDICION_CIUDADANO", estado_anterior__isnull=False,
+                        estado_anterior__in=["EN_ESPERA", "LLAMADO", "EN_ATENCION"],
+                        estado_nuevo=models.F("estado_anterior"),
+                        datos_iniciales__isnull=False, operador_responsable__isnull=True,
+                        asignacion_autorizante__isnull=True, oficina_contexto__isnull=False,
+                    )
+                    | models.Q(
+                        operacion="TRASLADO", estado_anterior__isnull=False,
+                        estado_anterior="EN_ESPERA", estado_nuevo="EN_ESPERA",
+                        datos_iniciales__isnull=False, operador_responsable__isnull=True,
+                        asignacion_autorizante__isnull=True, oficina_contexto__isnull=False,
+                    )
+                    | models.Q(
+                        operacion="CIERRE_AUSENCIA", estado_anterior__isnull=False,
+                        estado_anterior="EN_ESPERA", estado_nuevo="AUSENTE",
+                        datos_iniciales__isnull=False, operador_responsable__isnull=True,
                         asignacion_autorizante__isnull=True, oficina_contexto__isnull=False,
                     )
                 ),

@@ -10,12 +10,25 @@
   <section class="tarjeta" aria-labelledby="titulo-folio">
     <div class="encabezado-folio">
       <div>
-        <p class="ceja">Detalle de atención (consulta)</p>
+        <p class="ceja">Detalle de atención</p>
         <h1 id="titulo-folio">{{ folio_codigo }}</h1>
         <p class="introduccion">Registrado el {{ folio.llegada_original|date:"d/m/Y" }} a las {{ folio.llegada_original|date:"H:i:s T" }}.</p>
       </div>
       <span class="{{ estado_clase }}">{{ folio.get_estado_display }}</span>
     </div>
+    {% if puede_editar_ciudadano or puede_trasladar or puede_cerrar_ausencia %}
+      <div class="acciones" style="justify-content: flex-start; margin-top: 20px; padding-top: 16px; border-top: 1px solid #e4dfdc;">
+        {% if puede_editar_ciudadano %}
+          <button class="boton secundario" type="button" id="btn-editar-ciudadano" onclick="document.getElementById('dialog-editar-ciudadano').showModal()">Editar datos</button>
+        {% endif %}
+        {% if puede_trasladar %}
+          <button class="boton secundario" type="button" id="btn-trasladar-folio" onclick="document.getElementById('dialog-trasladar-folio').showModal()">Trasladar folio</button>
+        {% endif %}
+        {% if puede_cerrar_ausencia %}
+          <button class="boton secundario" type="button" id="btn-cerrar-ausencia" onclick="document.getElementById('dialog-cerrar-ausencia').showModal()">Cerrar por ausencia</button>
+        {% endif %}
+      </div>
+    {% endif %}
   </section>
 
   <section class="tarjeta" aria-labelledby="titulo-datos-ciudadano">
@@ -137,7 +150,12 @@
                 {{ evento.fecha|date:"d/m/Y" }}
                 <span class="dato-secundario">{{ evento.fecha|date:"H:i:s T" }}</span>
               </th>
-              <td><strong>{{ evento.get_operacion_display }}</strong></td>
+              <td>
+                <strong>{{ evento.get_operacion_display }}</strong>
+                {% for detalle in evento.detalles_historial %}
+                  <span class="dato-secundario">{{ detalle }}</span>
+                {% endfor %}
+              </td>
               <td><span class="{{ evento.estado_nuevo_clase }}">{{ evento.estado_nuevo_display }}</span></td>
               <td>
                 {{ evento.actor.first_name|default:evento.actor.username }}
@@ -156,4 +174,218 @@
       </table>
     </div>
   </section>
+
+  {% if puede_editar_ciudadano %}
+    <dialog id="dialog-editar-ciudadano" class="tarjeta" aria-labelledby="titulo-modal-editar" style="max-width: 560px; width: 100%;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+        <h2 id="titulo-modal-editar" style="margin: 0;">Editar datos del ciudadano</h2>
+        <button type="button" class="salir" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-editar-ciudadano').close()" aria-label="Cerrar modal">✕</button>
+      </div>
+      {% if form_editar_ciudadano.errors %}
+        <div class="error resumen" role="alert" tabindex="-1">
+          <strong>Revisa los datos antes de guardar.</strong>
+          <ul>
+            {% for field in form_editar_ciudadano %}
+              {% for error in field.errors %}
+                <li>{{ field.label }}: {{ error }}</li>
+              {% endfor %}
+            {% endfor %}
+            {% for error in form_editar_ciudadano.non_field_errors %}
+              <li>{{ error }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+      <form method="post" action="{% url 'usuarios:recepcion_editar_ciudadano' folio.pk %}">
+        {% csrf_token %}
+        <div class="grupo grupo-campo">
+          <label for="id_editar_nombre_completo">Nombre completo <span aria-hidden="true">*</span></label>
+          <input type="text" name="nombre_completo" id="id_editar_nombre_completo" class="campo" required value="{{ form_editar_ciudadano.nombre_completo.value|default_if_none:'' }}"{% if form_editar_ciudadano.nombre_completo.errors %} aria-invalid="true"{% endif %}>
+          {% if form_editar_ciudadano.nombre_completo.errors %}
+            <div class="errorlist">{{ form_editar_ciudadano.nombre_completo.errors }}</div>
+          {% endif %}
+        </div>
+        <div class="dos-columnas">
+          <div class="grupo grupo-campo">
+            <label for="id_editar_correo">Correo electrónico <span class="opcional">Opcional</span></label>
+            <input type="email" name="correo" id="id_editar_correo" class="campo" maxlength="254" value="{{ form_editar_ciudadano.correo.value|default_if_none:'' }}"{% if form_editar_ciudadano.correo.errors %} aria-invalid="true"{% endif %}>
+            {% if form_editar_ciudadano.correo.errors %}
+              <div class="errorlist">{{ form_editar_ciudadano.correo.errors }}</div>
+            {% endif %}
+          </div>
+          <div class="grupo grupo-campo">
+            <label for="id_editar_telefono">Teléfono <span class="opcional">Opcional</span></label>
+            <input type="tel" name="telefono" id="id_editar_telefono" class="campo" value="{{ form_editar_ciudadano.telefono.value|default_if_none:'' }}"{% if form_editar_ciudadano.telefono.errors %} aria-invalid="true"{% endif %}>
+            {% if form_editar_ciudadano.telefono.errors %}
+              <div class="errorlist">{{ form_editar_ciudadano.telefono.errors }}</div>
+            {% endif %}
+          </div>
+        </div>
+        <div class="acciones" style="margin-top: 24px;">
+          <button type="button" class="boton secundario" onclick="document.getElementById('dialog-editar-ciudadano').close()">Cancelar</button>
+          <button type="submit" class="boton primario">Guardar cambios</button>
+        </div>
+      </form>
+    </dialog>
+  {% endif %}
+
+  {% if puede_trasladar %}
+    <dialog id="dialog-trasladar-folio" class="tarjeta" aria-labelledby="titulo-modal-trasladar" style="max-width: 560px; width: 100%;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+        <h2 id="titulo-modal-trasladar" style="margin: 0;">Trasladar folio en espera</h2>
+        <button type="button" class="salir" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-trasladar-folio').close()" aria-label="Cerrar modal">✕</button>
+      </div>
+      <p class="ayuda">El traslado conserva la fecha y hora de llegada original del ciudadano.</p>
+      {% if form_trasladar.errors %}
+        <div class="error resumen" role="alert" tabindex="-1">
+          <strong>Revisa los datos del traslado.</strong>
+          <ul>
+            {% for field in form_trasladar %}
+              {% for error in field.errors %}
+                <li>{{ field.label }}: {{ error }}</li>
+              {% endfor %}
+            {% endfor %}
+            {% for error in form_trasladar.non_field_errors %}
+              <li>{{ error }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+      <form method="post" action="{% url 'usuarios:recepcion_trasladar_folio' folio.pk %}">
+        {% csrf_token %}
+        <div class="dos-columnas">
+          <div class="grupo grupo-campo">
+            <label for="id_trasladar_oficina">Nueva oficina <span aria-hidden="true">*</span></label>
+            <select name="oficina" id="id_trasladar_oficina" class="campo" required{% if form_trasladar.oficina.errors %} aria-invalid="true"{% endif %}>
+              <option value="">Selecciona una oficina</option>
+              {% for oficina in oficinas_traslado %}
+                <option value="{{ oficina.pk }}"{% if form_trasladar.oficina.value|stringformat:'s' == oficina.pk|stringformat:'s' %} selected{% endif %}>{{ oficina.nombre }}</option>
+              {% endfor %}
+            </select>
+            {% if form_trasladar.oficina.errors %}
+              <div class="errorlist">{{ form_trasladar.oficina.errors }}</div>
+            {% endif %}
+          </div>
+          <div class="grupo grupo-campo">
+            <label for="id_trasladar_tramite">Nuevo trámite <span aria-hidden="true">*</span></label>
+            <select name="tramite" id="id_trasladar_tramite" class="campo" required data-tramite-inicial="{{ form_trasladar.tramite.value|default_if_none:'' }}"{% if form_trasladar.tramite.errors %} aria-invalid="true"{% endif %}>
+              <option value="">Selecciona un trámite</option>
+              {% for tramite in form_trasladar.fields.tramite.queryset %}
+                <option value="{{ tramite.pk }}"{% if form_trasladar.tramite.value|stringformat:'s' == tramite.pk|stringformat:'s' %} selected{% endif %}>{{ tramite.nombre }}</option>
+              {% endfor %}
+            </select>
+            {% if form_trasladar.tramite.errors %}
+              <div class="errorlist">{{ form_trasladar.tramite.errors }}</div>
+            {% endif %}
+          </div>
+        </div>
+        <div class="grupo grupo-campo">
+          <label for="id_trasladar_motivo">Motivo del traslado <span aria-hidden="true">*</span></label>
+          <textarea name="motivo" id="id_trasladar_motivo" class="campo" rows="3" required placeholder="Explica brevemente el motivo del traslado"{% if form_trasladar.motivo.errors %} aria-invalid="true"{% endif %}>{{ form_trasladar.motivo.value|default_if_none:'' }}</textarea>
+          {% if form_trasladar.motivo.errors %}
+            <div class="errorlist">{{ form_trasladar.motivo.errors }}</div>
+          {% endif %}
+        </div>
+        <div class="acciones" style="margin-top: 24px;">
+          <button type="button" class="boton secundario" onclick="document.getElementById('dialog-trasladar-folio').close()">Cancelar</button>
+          <button type="submit" class="boton primario">Confirmar traslado</button>
+        </div>
+      </form>
+    </dialog>
+  {% endif %}
+
+  {% if puede_cerrar_ausencia %}
+    <dialog id="dialog-cerrar-ausencia" class="tarjeta" aria-labelledby="titulo-modal-ausencia" style="max-width: 540px; width: 100%;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+        <h2 id="titulo-modal-ausencia" style="margin: 0;">Cerrar folio por ausencia</h2>
+        <button type="button" class="salir" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-cerrar-ausencia').close()" aria-label="Cerrar modal">✕</button>
+      </div>
+      <p class="aviso">Esta acción cerrará el folio con estado Ausente y no podrá reabrirse ni ser llamado por un operador.</p>
+      {% if form_cerrar_ausencia.errors %}
+        <div class="error resumen" role="alert" tabindex="-1">
+          <strong>Revisa el motivo antes de confirmar.</strong>
+          <ul>
+            {% for field in form_cerrar_ausencia %}
+              {% for error in field.errors %}
+                <li>{{ field.label }}: {{ error }}</li>
+              {% endfor %}
+            {% endfor %}
+            {% for error in form_cerrar_ausencia.non_field_errors %}
+              <li>{{ error }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+      <form method="post" action="{% url 'usuarios:recepcion_cerrar_ausencia' folio.pk %}">
+        {% csrf_token %}
+        <div class="grupo grupo-campo">
+          <label for="id_ausencia_motivo">Motivo de cierre por ausencia <span aria-hidden="true">*</span></label>
+          <textarea name="motivo" id="id_ausencia_motivo" class="campo" rows="3" required placeholder="Indica por qué se cierra el folio por ausencia"{% if form_cerrar_ausencia.motivo.errors %} aria-invalid="true"{% endif %}>{{ form_cerrar_ausencia.motivo.value|default_if_none:'' }}</textarea>
+          {% if form_cerrar_ausencia.motivo.errors %}
+            <div class="errorlist">{{ form_cerrar_ausencia.motivo.errors }}</div>
+          {% endif %}
+        </div>
+        <div class="acciones" style="margin-top: 24px;">
+          <button type="button" class="boton secundario" onclick="document.getElementById('dialog-cerrar-ausencia').close()">Cancelar</button>
+          <button type="submit" class="boton primario">Confirmar cierre por ausencia</button>
+        </div>
+      </form>
+    </dialog>
+  {% endif %}
+
+  {{ tramites_por_oficina|json_script:"tramites-por-oficina-data" }}
+  <script>
+    document.addEventListener("DOMContentLoaded", function() {
+      ["dialog-editar-ciudadano", "dialog-trasladar-folio", "dialog-cerrar-ausencia"].forEach(function(id) {
+        var modal = document.getElementById(id);
+        if (modal) {
+          modal.addEventListener("click", function(event) {
+            if (event.target === modal) modal.close();
+          });
+        }
+      });
+
+      var selectOficina = document.getElementById("id_trasladar_oficina");
+      var selectTramite = document.getElementById("id_trasladar_tramite");
+      var dataScript = document.getElementById("tramites-por-oficina-data");
+      var mapaTramites = dataScript ? JSON.parse(dataScript.textContent) : {};
+
+      function poblarTramites(oficinaId, seleccionado) {
+        if (!selectTramite) return;
+        var opciones = mapaTramites[String(oficinaId)] || [];
+        selectTramite.innerHTML = "";
+        var optVacio = document.createElement("option");
+        optVacio.value = "";
+        optVacio.textContent = opciones.length ? "Selecciona un trámite" : "Sin trámites disponibles";
+        selectTramite.appendChild(optVacio);
+        opciones.forEach(function(tr) {
+          var opt = document.createElement("option");
+          opt.value = String(tr.id);
+          opt.textContent = tr.nombre;
+          if (String(seleccionado) === String(tr.id)) {
+            opt.selected = true;
+          }
+          selectTramite.appendChild(opt);
+        });
+      }
+
+      if (selectOficina && selectTramite) {
+        poblarTramites(selectOficina.value, selectTramite.getAttribute("data-tramite-inicial") || selectTramite.value);
+        selectOficina.addEventListener("change", function() {
+          poblarTramites(selectOficina.value, "");
+        });
+      }
+
+      {% if abrir_modal == 'editar' %}
+        var mEditar = document.getElementById("dialog-editar-ciudadano");
+        if (mEditar) mEditar.showModal();
+      {% elif abrir_modal == 'trasladar' %}
+        var mTrasladar = document.getElementById("dialog-trasladar-folio");
+        if (mTrasladar) mTrasladar.showModal();
+      {% elif abrir_modal == 'ausencia' %}
+        var mAusencia = document.getElementById("dialog-cerrar-ausencia");
+        if (mAusencia) mAusencia.showModal();
+      {% endif %}
+    });
+  </script>
 {% endblock %}

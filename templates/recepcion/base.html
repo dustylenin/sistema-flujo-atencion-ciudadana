@@ -30,7 +30,10 @@
     </aside>
     <div class="principal">
       <header class="cabecera">Recepción <span aria-hidden="true">/</span> {% block ubicacion %}Nueva atención{% endblock %}</header>
-      <main id="contenido" tabindex="-1">{% block content %}{% endblock %}</main>
+      <main id="contenido" tabindex="-1">
+        {% if messages %}<div class="mensajes" tabindex="-1" data-foco-mensajes>{% for message in messages %}<p class="aviso" role="status">{{ message }}</p>{% endfor %}</div>{% endif %}
+        {% block content %}{% endblock %}
+      </main>
       <footer>Sistema de Flujo de Atención Ciudadana</footer>
     </div>
   </div>
