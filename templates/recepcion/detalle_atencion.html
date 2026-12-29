@@ -1,0 +1,159 @@
+{% extends "recepcion/base.html" %}
+{% block title %}Detalle de atención {{ folio_codigo }}{% endblock %}
+{% block ubicacion %}Atenciones del día <span aria-hidden="true">/</span> Detalle de atención{% endblock %}
+
+{% block content %}
+  <p style="margin: 0 0 16px;">
+    <a class="boton secundario" href="{% url 'usuarios:recepcion_atenciones' %}">← Volver a Atenciones del día</a>
+  </p>
+
+  <section class="tarjeta" aria-labelledby="titulo-folio">
+    <div class="encabezado-folio">
+      <div>
+        <p class="ceja">Detalle de atención (consulta)</p>
+        <h1 id="titulo-folio">{{ folio_codigo }}</h1>
+        <p class="introduccion">Registrado el {{ folio.llegada_original|date:"d/m/Y" }} a las {{ folio.llegada_original|date:"H:i:s T" }}.</p>
+      </div>
+      <span class="{{ estado_clase }}">{{ folio.get_estado_display }}</span>
+    </div>
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-datos-ciudadano">
+    <h2 id="titulo-datos-ciudadano">Datos del ciudadano</h2>
+    <dl class="confirmacion">
+      <div>
+        <dt>Nombre completo</dt>
+        <dd>{{ folio.nombre_completo }}</dd>
+      </div>
+      <div>
+        <dt>Correo electrónico</dt>
+        <dd>{{ folio.correo|default:"No proporcionado" }}</dd>
+      </div>
+      <div>
+        <dt>Teléfono</dt>
+        <dd>{{ folio.telefono|default:"No proporcionado" }}</dd>
+      </div>
+      <div>
+        <dt>Fecha y hora de llegada</dt>
+        <dd><time datetime="{{ folio.llegada_original|date:'c' }}">{{ folio.llegada_original|date:"d/m/Y H:i:s T" }}</time></dd>
+      </div>
+      <div>
+        <dt>Registrado por</dt>
+        <dd>
+          {% if registrado_por %}
+            {{ registrado_por.first_name|default:registrado_por.username }}
+            <span class="dato-secundario">{{ registrado_por.username }}</span>
+          {% else %}
+            -
+          {% endif %}
+        </dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-asignacion-actual">
+    <h2 id="titulo-asignacion-actual">Asignación actual</h2>
+    <dl class="confirmacion">
+      <div>
+        <dt>Oficina</dt>
+        <dd>{{ folio.oficina.nombre }}</dd>
+      </div>
+      <div>
+        <dt>Trámite</dt>
+        <dd>{{ folio.tramite.nombre }}</dd>
+      </div>
+      <div>
+        <dt>Operador responsable</dt>
+        <dd>
+          {% if folio.operador_responsable %}
+            {{ folio.operador_responsable.first_name|default:folio.operador_responsable.username }}
+            <span class="dato-secundario">{{ folio.operador_responsable.username }}</span>
+          {% elif evento_resolucion %}
+            Sin operador activo
+            <span class="dato-secundario">Atendido por {{ evento_resolucion.actor.first_name|default:evento_resolucion.actor.username }}</span>
+          {% else %}
+            Sin asignar
+          {% endif %}
+        </dd>
+      </div>
+      <div>
+        <dt>Inicio de atención</dt>
+        <dd>
+          {% if folio.inicio_atencion %}
+            <time datetime="{{ folio.inicio_atencion|date:'c' }}">{{ folio.inicio_atencion|date:"d/m/Y H:i:s T" }}</time>
+          {% else %}
+            Pendiente de iniciar
+          {% endif %}
+        </dd>
+      </div>
+      <div>
+        <dt>Tiempo transcurrido</dt>
+        <dd>
+          {{ tiempo_transcurrido }}
+          {% if duracion_atencion %}
+            <span class="dato-secundario">En atención: {{ duracion_atencion }}</span>
+          {% endif %}
+        </dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-notas-atencion">
+    <h2 id="titulo-notas-atencion">Notas de atención</h2>
+    {% if notas_atencion %}
+      {% for nota in notas_atencion %}
+        <div class="aviso" style="margin-top: 12px;">
+          <p style="margin: 0 0 6px;"><strong>{{ nota.operacion }} · {{ nota.estado_nuevo }}</strong></p>
+          <p style="margin: 0 0 8px;">{{ nota.texto }}</p>
+          <p class="dato-secundario" style="margin: 0;">
+            {{ nota.fecha|date:"d/m/Y H:i:s T" }} · {{ nota.actor.first_name|default:nota.actor.username }} ({{ nota.actor.username }})
+          </p>
+        </div>
+      {% endfor %}
+    {% else %}
+      <p class="aviso" role="status">Todavía no hay notas de atención.</p>
+    {% endif %}
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-historial-folio">
+    <h2 id="titulo-historial-folio">Historial del folio</h2>
+    <p class="ayuda">Eventos registrados del más reciente al más antiguo.</p>
+    <div class="tabla-contenedor" role="region" aria-label="Historial de eventos del folio" tabindex="0">
+      <table>
+        <caption class="solo-lectores">Historial cronológico de eventos del folio</caption>
+        <thead>
+          <tr>
+            <th scope="col">Fecha y hora</th>
+            <th scope="col">Operación</th>
+            <th scope="col">Estado resultante</th>
+            <th scope="col">Actor</th>
+            <th scope="col">Oficina</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for evento in eventos %}
+            <tr>
+              <th scope="row">
+                {{ evento.fecha|date:"d/m/Y" }}
+                <span class="dato-secundario">{{ evento.fecha|date:"H:i:s T" }}</span>
+              </th>
+              <td><strong>{{ evento.get_operacion_display }}</strong></td>
+              <td><span class="{{ evento.estado_nuevo_clase }}">{{ evento.estado_nuevo_display }}</span></td>
+              <td>
+                {{ evento.actor.first_name|default:evento.actor.username }}
+                <span class="dato-secundario">{{ evento.actor.username }}</span>
+              </td>
+              <td>{{ evento.oficina_mostrada.nombre }}</td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="5">
+                <p class="aviso" role="status">No hay eventos registrados para este folio.</p>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

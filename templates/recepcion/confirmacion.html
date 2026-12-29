@@ -16,5 +16,8 @@
       <div><dt>Registrado por</dt><dd>{{ folio.registrado_por.get_username }}</dd></div>
     </dl>
   </section>
-  <a class="boton primario" href="{% url 'usuarios:recepcion' %}">Registrar otra atención</a>
+  <div class="acciones" style="justify-content: flex-start;">
+    <a class="boton primario" href="{% url 'usuarios:recepcion' %}">Registrar otra atención</a>
+    <a class="boton secundario" href="{% url 'usuarios:recepcion_detalle_atencion' folio.pk %}">Ver detalle de la atención</a>
+  </div>
 {% endblock %}

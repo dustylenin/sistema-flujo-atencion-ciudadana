@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Nueva atención{% endblock %} · Atención ciudadana</title>
   <link rel="stylesheet" href="{% static 'css/recepcion.css' %}">
+  <link rel="stylesheet" href="{% static 'css/operador.css' %}">
   {% block scripts %}{% endblock %}
 </head>
 <body>
@@ -16,7 +17,8 @@
       <p class="submarca">Sistema de gestión</p>
       <nav aria-label="Navegación de Recepción">
         <p class="rol">Recepción</p>
-        <a class="nav-activa" href="{% url 'usuarios:recepcion' %}"{% block pagina_actual %}{% endblock %}>Nueva atención</a>
+        <a class="nav-enlace{% if seccion != 'atenciones' %} nav-activa{% endif %}" href="{% url 'usuarios:recepcion' %}"{% block pagina_actual %}{% endblock %}>Nueva atención</a>
+        <a class="nav-enlace{% if seccion == 'atenciones' %} nav-activa{% endif %}" href="{% url 'usuarios:recepcion_atenciones' %}"{% if seccion == 'atenciones' %} aria-current="page"{% endif %}>Atenciones del día</a>
       </nav>
       <div class="sesion">
         <p>Personal de recepción<br><strong>{{ user.get_username }}</strong></p>

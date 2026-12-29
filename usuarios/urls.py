@@ -2,6 +2,7 @@ from django.urls import path
 
 from folios import views as recepcion_views
 from folios import views_operador as operador_views
+from folios import views_recepcion as recepcion_seguimiento_views
 from oficinas import views as oficinas_views
 from oficinas import views_asignaciones as asignaciones_views
 from tramites import views as tramites_views
@@ -17,6 +18,8 @@ urlpatterns = [
     path("recepcion/", recepcion_views.nueva_atencion, name="recepcion"),
     path("recepcion/tramites/", recepcion_views.tramites, name="recepcion_tramites"),
     path("recepcion/confirmacion/<uuid:folio_id>/", recepcion_views.confirmacion, name="recepcion_confirmacion"),
+    path("recepcion/atenciones/", recepcion_seguimiento_views.atenciones_dia, name="recepcion_atenciones"),
+    path("recepcion/atenciones/<uuid:folio_id>/", recepcion_seguimiento_views.detalle_atencion, name="recepcion_detalle_atencion"),
     path("operacion/", operador_views.cola, name="operacion"),
     path("operacion/actual/", operador_views.actual, name="operador_actual"),
     path("operacion/llamar/", operador_views.llamar, name="operador_llamar"),

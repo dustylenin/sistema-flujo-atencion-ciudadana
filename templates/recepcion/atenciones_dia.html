@@ -1,0 +1,136 @@
+{% extends "recepcion/base.html" %}
+{% block title %}Atenciones del día{% endblock %}
+{% block ubicacion %}Atenciones del día{% endblock %}
+
+{% block content %}
+  <div class="titulo-pagina">
+    <div>
+      <p class="ceja">Seguimiento de recepción</p>
+      <h1>Atenciones del día</h1>
+      <p class="introduccion">Consulta en tiempo real los folios registrados hoy ({{ fecha_hoy|date:"d/m/Y" }}) y su avance operativo.</p>
+    </div>
+    <a class="boton primario" href="{% url 'usuarios:recepcion' %}">Nueva atención</a>
+  </div>
+
+  <div class="dos-columnas" style="margin-bottom: 8px;" aria-label="Resumen de atenciones del día">
+    <section class="tarjeta" aria-labelledby="contador-espera">
+      <p class="ceja" id="contador-espera">En espera</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ conteos.en_espera }}</p>
+      <p class="ayuda" style="margin: 0;"><span class="estado">En espera</span> de ser llamados</p>
+    </section>
+    <section class="tarjeta" aria-labelledby="contador-llamado">
+      <p class="ceja" id="contador-llamado">Llamado</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ conteos.llamado }}</p>
+      <p class="ayuda" style="margin: 0;"><span class="estado estado-llamado">Llamado</span> por un operador</p>
+    </section>
+    <section class="tarjeta" aria-labelledby="contador-atencion">
+      <p class="ceja" id="contador-atencion">En atención</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ conteos.en_atencion }}</p>
+      <p class="ayuda" style="margin: 0;"><span class="estado estado-en-atencion">En atención</span> actualmente</p>
+    </section>
+    <section class="tarjeta" aria-labelledby="contador-cerrados">
+      <p class="ceja" id="contador-cerrados">Cerrados</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ conteos.cerrados }}</p>
+      <p class="ayuda" style="margin: 0;">Finalizados: <strong>{{ conteos.finalizado }}</strong> · Denegados: <strong>{{ conteos.denegado }}</strong></p>
+    </section>
+  </div>
+
+  <section class="tarjeta" aria-labelledby="titulo-filtros">
+    <h2 id="titulo-filtros">Filtros de búsqueda</h2>
+    <p class="ayuda">Filtra las atenciones de hoy por ciudadano, folio, oficina, trámite o estado.</p>
+    <form method="get" action="{% url 'usuarios:recepcion_atenciones' %}">
+      <div class="dos-columnas">
+        <div class="grupo">
+          <label for="filtro-q">Buscar ciudadano o folio</label>
+          <input type="search" id="filtro-q" name="q" class="campo" placeholder="Nombre del ciudadano o código de folio" value="{{ filtro_q }}">
+        </div>
+        <div class="grupo">
+          <label for="filtro-estado">Estado</label>
+          <select id="filtro-estado" name="estado" class="campo">
+            <option value=""{% if not filtro_estado %} selected{% endif %}>Todos</option>
+            {% for valor, etiqueta in estados %}
+              <option value="{{ valor }}"{% if filtro_estado == valor %} selected{% endif %}>{{ etiqueta }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="dos-columnas">
+        <div class="grupo">
+          <label for="filtro-oficina">Oficina</label>
+          <select id="filtro-oficina" name="oficina" class="campo">
+            <option value=""{% if not filtro_oficina %} selected{% endif %}>Todas</option>
+            {% for oficina in oficinas_filtro %}
+              <option value="{{ oficina.pk }}"{% if filtro_oficina == oficina.pk|stringformat:'s' %} selected{% endif %}>{{ oficina.nombre }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="grupo">
+          <label for="filtro-tramite">Trámite</label>
+          <select id="filtro-tramite" name="tramite" class="campo">
+            <option value=""{% if not filtro_tramite %} selected{% endif %}>Todos</option>
+            {% for tramite in tramites_filtro %}
+              <option value="{{ tramite.pk }}"{% if filtro_tramite == tramite.pk|stringformat:'s' %} selected{% endif %}>{{ tramite.nombre }} ({{ tramite.oficina.nombre }})</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="acciones" style="margin-top: 20px;">
+        {% if hay_filtros %}
+          <a class="boton secundario" href="{% url 'usuarios:recepcion_atenciones' %}">Limpiar filtros</a>
+        {% endif %}
+        <button class="boton primario" type="submit">Aplicar filtros</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-listado">
+    <h2 id="titulo-listado">Folios registrados hoy</h2>
+    <p class="ayuda">Ordenados del registro más reciente al más antiguo. Total de hoy: {{ conteos.total }}.</p>
+
+    <div class="tabla-contenedor" role="region" aria-label="Atenciones del día" tabindex="0">
+      <table>
+        <caption class="solo-lectores">Atenciones registradas durante el día actual</caption>
+        <thead>
+          <tr>
+            <th scope="col">Folio</th>
+            <th scope="col">Ciudadano</th>
+            <th scope="col">Oficina / trámite</th>
+            <th scope="col">Registro</th>
+            <th scope="col">Estado</th>
+            <th scope="col">Detalle</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for folio in folios %}
+            <tr>
+              <th scope="row"><strong>{{ folio.codigo }}</strong></th>
+              <td>{{ folio.nombre_completo }}</td>
+              <td>
+                <strong>{{ folio.oficina.nombre }}</strong>
+                <span class="dato-secundario">{{ folio.tramite.nombre }}</span>
+              </td>
+              <td>
+                {{ folio.llegada_original|date:"H:i:s T" }}
+                <span class="dato-secundario">{{ folio.llegada_original|date:"d/m/Y" }}</span>
+              </td>
+              <td><span class="{{ folio.estado_clase }}">{{ folio.get_estado_display }}</span></td>
+              <td><a class="boton secundario" href="{% url 'usuarios:recepcion_detalle_atencion' folio.pk %}">Ver detalle</a></td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="6">
+                <p class="aviso" role="status">
+                  {% if hay_filtros %}
+                    No se encontraron atenciones del día con los filtros seleccionados.
+                  {% else %}
+                    Todavía no hay atenciones registradas el día de hoy.
+                  {% endif %}
+                </p>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

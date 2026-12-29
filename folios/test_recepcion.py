@@ -73,8 +73,9 @@ class RecepcionTests(CatalogosPostgreSQLTestCase):
         self.assertContains(response, 'name="csrfmiddlewaretoken"')
         for campo in ("nombre_completo", "correo", "telefono", "oficina", "tramite"):
             self.assertContains(response, f'for="id_{campo}"')
-        for texto in ("Llamar", "Reservar", "Trasladar", "Status", "Atenciones del día"):
+        for texto in ("Llamar", "Reservar", "Trasladar", "Status"):
             self.assertNotContains(response, texto)
+        self.assertContains(response, "Atenciones del día")
         self.assert_sin_registros()
 
     def test_anonimos_no_acceden_a_formulario_catalogos_ni_confirmacion(self):
@@ -249,7 +250,11 @@ class RecepcionTests(CatalogosPostgreSQLTestCase):
         confirmacion = self.client.get(response.url)
         for texto in (datos["nombre_completo"], self.oficina.nombre, self.tramite.nombre, "En espera", "Fecha y hora de llegada"):
             self.assertContains(confirmacion, texto)
-        self.assertNotContains(confirmacion, str(folio.pk))
+        self.assertContains(
+            confirmacion,
+            reverse("usuarios:recepcion_detalle_atencion", args=[folio.pk]),
+        )
+        self.assertNotContains(confirmacion, f"<dd>{folio.pk}</dd>")
 
     def test_opcionales_omitidos_y_campos_del_servidor_no_se_sustituyen(self):
         datos = self.datos(estado="LLAMADO", operador_responsable=self.otra.pk, registrado_por=self.otra.pk, llegada_original="2000-01-01", id=str(uuid4()))
