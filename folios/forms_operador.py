@@ -6,12 +6,29 @@ from uuid import UUID, uuid4
 from django import forms
 from django.core import signing
 
-from .models import Folio, SolicitudOperador, validar_motivo, validar_notas_resolucion
+from oficinas.models import Oficina
+from tramites.models import Tramite
+
+from .forms import OpcionCatalogo, oficinas_disponibles, tramites_disponibles
+from .models import (
+    Folio,
+    SolicitudOperador,
+    validar_motivo,
+    validar_nota_atencion,
+    validar_notas_resolucion,
+)
 
 
 DESTINOS_OPERADOR = frozenset({"usuarios:operacion", "usuarios:operador_actual"})
 _SALT = "folios.operador.formulario.v1"
 _CAMPOS = {"actor_id", "operacion", "solicitud_id", "destino", "pausa_id"}
+_OPERACIONES_CON_FOLIO = frozenset({
+    SolicitudOperador.Operacion.INICIAR,
+    SolicitudOperador.Operacion.FINALIZAR,
+    SolicitudOperador.Operacion.CERRAR_AUSENCIA,
+    SolicitudOperador.Operacion.NOTA_ATENCION,
+    SolicitudOperador.Operacion.TRASLADAR,
+})
 
 
 @dataclass(frozen=True)
@@ -46,20 +63,20 @@ class FormularioOperacion(forms.Form):
                 "actor_id": actor.pk, "operacion": self.operacion,
                 "solicitud_id": str(uuid4()), "destino": destino, "pausa_id": pausa_id,
             }
-            con_folio = self.operacion in {SolicitudOperador.Operacion.INICIAR, SolicitudOperador.Operacion.FINALIZAR}
+            con_folio = self.operacion in _OPERACIONES_CON_FOLIO
             if con_folio:
                 if not isinstance(folio_id, (UUID, str)):
                     raise ValueError(f"{self.operacion.capitalize()} requiere un folio concreto.")
                 datos["folio_id"] = str(UUID(folio_id) if isinstance(folio_id, str) else folio_id)
             elif folio_id is not None:
-                raise ValueError("Solo iniciar y finalizar reciben un folio objetivo.")
+                raise ValueError("Solo las operaciones sobre folio reciben un folio objetivo.")
             self.initial["token"] = signing.dumps(datos, salt=_SALT)
 
     def clean_token(self):
         token = self.cleaned_data["token"]
         try:
             datos = signing.loads(token, salt=_SALT)
-            con_folio = self.operacion in {SolicitudOperador.Operacion.INICIAR, SolicitudOperador.Operacion.FINALIZAR}
+            con_folio = self.operacion in _OPERACIONES_CON_FOLIO
             campos = _CAMPOS | {"folio_id"} if con_folio else _CAMPOS
             if not isinstance(datos, dict) or set(datos) != campos:
                 raise ValueError
@@ -107,6 +124,7 @@ class FormularioIniciar(FormularioOperacion):
 
 class FormularioPausa(FormularioOperacion):
     operacion = SolicitudOperador.Operacion.PAUSAR
+    ayuda_motivo = "Obligatorio. Se conservará el motivo que escribas. La pausa mantiene el folio a tu cargo, si lo tienes."
     motivo = forms.CharField(
         label="Motivo de la pausa", strip=False, validators=[validar_motivo],
         widget=forms.Textarea(attrs={
@@ -140,3 +158,83 @@ class FormularioFinalizar(FormularioOperacion):
         }),
         error_messages={"required": "Escribe las notas de resolución."},
     )
+
+
+class FormularioCerrarAusenciaOperador(FormularioOperacion):
+    operacion = SolicitudOperador.Operacion.CERRAR_AUSENCIA
+    ayuda_motivo = "Obligatorio. Esta acción cerrará el folio como Ausente y te dejará libre para atender otro turno."
+    motivo = forms.CharField(
+        label="Motivo de cierre por ausencia", strip=False, validators=[validar_motivo],
+        widget=forms.Textarea(attrs={
+            "class": "campo", "rows": 3, "aria-describedby": "ayuda-motivo",
+            "placeholder": "Indica por qué se cierra el folio por ausencia",
+        }),
+        error_messages={"required": "Escribe el motivo de cierre por ausencia."},
+    )
+
+
+class FormularioNotaAtencion(FormularioOperacion):
+    operacion = SolicitudOperador.Operacion.NOTA_ATENCION
+    nota = forms.CharField(
+        label="Nota de atención", strip=False, validators=[validar_nota_atencion],
+        widget=forms.Textarea(attrs={
+            "class": "campo", "rows": 3, "aria-describedby": "ayuda-nota",
+            "placeholder": "Registra observaciones relevantes durante la atención",
+        }),
+        error_messages={"required": "Escribe la nota de atención."},
+    )
+
+
+class FormularioTrasladarOperador(FormularioOperacion):
+    operacion = SolicitudOperador.Operacion.TRASLADAR
+    ayuda_motivo = "Obligatorio. Explica la incidencia por la cual se traslada el folio a otra oficina o trámite."
+    oficina = OpcionCatalogo(
+        label="Nueva oficina",
+        queryset=Oficina.objects.none(),
+        empty_label="Selecciona una oficina",
+        widget=forms.Select(attrs={
+            "class": "campo", "aria-describedby": "ayuda-oficina",
+        }),
+        error_messages={
+            "required": "Selecciona una oficina destino.",
+            "invalid_choice": "Selecciona una oficina activa con trámites disponibles.",
+        },
+    )
+    tramite = OpcionCatalogo(
+        label="Nuevo trámite",
+        queryset=Tramite.objects.none(),
+        empty_label="Selecciona un trámite",
+        widget=forms.Select(attrs={
+            "class": "campo", "aria-describedby": "ayuda-tramite",
+        }),
+        error_messages={
+            "required": "Selecciona un trámite destino.",
+            "invalid_choice": "Selecciona un trámite activo perteneciente a la oficina elegida.",
+        },
+    )
+    motivo = forms.CharField(
+        label="Motivo del traslado", strip=False, validators=[validar_motivo],
+        widget=forms.Textarea(attrs={
+            "class": "campo", "rows": 3, "aria-describedby": "ayuda-motivo",
+            "placeholder": "Explica brevemente el motivo del traslado",
+        }),
+        error_messages={"required": "Escribe el motivo del traslado."},
+    )
+
+    def __init__(self, *args, **kwargs):
+        if args and hasattr(args[0], "copy"):
+            data = args[0].copy()
+            if "nueva_oficina_id" in data and "oficina" not in data:
+                data["oficina"] = data["nueva_oficina_id"]
+            if "nuevo_tramite_id" in data and "tramite" not in data:
+                data["tramite"] = data["nuevo_tramite_id"]
+            args = (data,) + args[1:]
+        super().__init__(*args, **kwargs)
+        self.fields["oficina"].queryset = oficinas_disponibles()
+        valor_oficina = self.data.get("oficina") if self.is_bound else self.initial.get("oficina")
+        try:
+            oficina = self.fields["oficina"].clean(valor_oficina)
+        except forms.ValidationError:
+            oficina = None
+        if oficina is not None:
+            self.fields["tramite"].queryset = tramites_disponibles(oficina.pk)

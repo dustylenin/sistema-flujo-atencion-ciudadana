@@ -91,9 +91,12 @@ class InicioOperadorHTTPTests(LlamadoFixturesMixin, CatalogosPostgreSQLTestCase)
             pagina = self.client.get(ruta)
             nav = pagina.content.decode().split('<nav aria-label="Navegación de Operador">')[1].split('</nav>')[0]
             self.assertEqual(nav.count('<a '), 2)
-            prohibidos = ("Guardar nota", "Trasladar") if ruta == self.actual else ("Guardar nota", "Finalizar", "Denegar", "Trasladar", "<select")
-            for prohibido in prohibidos:
-                self.assertNotContains(pagina, prohibido)
+            if ruta == self.actual:
+                for esperado in ("Guardar nota", "Trasladar"):
+                    self.assertContains(pagina, esperado)
+            else:
+                for prohibido in ("Guardar nota", "Finalizar", "Denegar", "Trasladar", "<select"):
+                    self.assertNotContains(pagina, prohibido)
         self.assertEqual(self.estado(), antes)
 
     def test_inicio_solo_en_actual_y_estado_llamado_sin_pausa(self):

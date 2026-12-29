@@ -1,11 +1,35 @@
 {% csrf_token %}
 {{ form.token }}
+{% if form.oficina and form.tramite %}
+  <div class="dos-columnas">
+    <div class="grupo">
+      <label for="{{ form.oficina.id_for_label }}">{{ form.oficina.label }} <span aria-hidden="true">*</span></label>
+      {{ form.oficina }}
+      <p class="ayuda" id="ayuda-oficina">Obligatorio. Selecciona una oficina activa con trámites disponibles.</p>
+      <div id="error-oficina">{{ form.oficina.errors }}</div>
+    </div>
+    <div class="grupo">
+      <label for="{{ form.tramite.id_for_label }}">{{ form.tramite.label }} <span aria-hidden="true">*</span></label>
+      {{ form.tramite }}
+      <p class="ayuda" id="ayuda-tramite">Obligatorio. Solo trámites activos pertenecientes a la oficina elegida.</p>
+      <div id="error-tramite">{{ form.tramite.errors }}</div>
+    </div>
+  </div>
+{% endif %}
 {% if form.motivo %}
   <div class="grupo">
-    <label for="{{ form.motivo.id_for_label }}">Motivo de la pausa <span aria-hidden="true">*</span></label>
+    <label for="{{ form.motivo.id_for_label }}">{{ form.motivo.label }} <span aria-hidden="true">*</span></label>
     {{ form.motivo }}
-    <p class="ayuda" id="ayuda-motivo">Obligatorio. Se conservará el motivo que escribas. La pausa mantiene el folio a tu cargo, si lo tienes.</p>
+    <p class="ayuda" id="ayuda-motivo">{{ form.ayuda_motivo|default:"Obligatorio. Se conservará el motivo que escribas." }}</p>
     <div id="error-motivo">{{ form.motivo.errors }}</div>
+  </div>
+{% endif %}
+{% if form.nota %}
+  <div class="grupo">
+    <label for="{{ form.nota.id_for_label }}">{{ form.nota.label }} <span aria-hidden="true">*</span></label>
+    {{ form.nota }}
+    <p class="ayuda" id="ayuda-nota">Obligatorio. La nota se guarda en el historial del folio sin cambiar su estado.</p>
+    <div id="error-nota">{{ form.nota.errors }}</div>
   </div>
 {% endif %}
 {% if form.resultado %}

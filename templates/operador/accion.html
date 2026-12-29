@@ -6,7 +6,10 @@
   <div class="error resumen" role="alert" tabindex="-1" data-foco-mensajes>
     <strong>No se pudo confirmar esta solicitud.</strong>
     {{ form.non_field_errors }}{{ form.token.errors }}
-    {% if form.motivo.errors %}<ul>{% for error in form.motivo.errors %}<li><a href="#{{ form.motivo.id_for_label }}">Motivo de la pausa: {{ error }}</a></li>{% endfor %}</ul>{% endif %}
+    {% if form.oficina.errors %}<ul>{% for error in form.oficina.errors %}<li><a href="#{{ form.oficina.id_for_label }}">{{ form.oficina.label }}: {{ error }}</a></li>{% endfor %}</ul>{% endif %}
+    {% if form.tramite.errors %}<ul>{% for error in form.tramite.errors %}<li><a href="#{{ form.tramite.id_for_label }}">{{ form.tramite.label }}: {{ error }}</a></li>{% endfor %}</ul>{% endif %}
+    {% if form.motivo.errors %}<ul>{% for error in form.motivo.errors %}<li><a href="#{{ form.motivo.id_for_label }}">{{ form.motivo.label }}: {{ error }}</a></li>{% endfor %}</ul>{% endif %}
+    {% if form.nota.errors %}<ul>{% for error in form.nota.errors %}<li><a href="#{{ form.nota.id_for_label }}">{{ form.nota.label }}: {{ error }}</a></li>{% endfor %}</ul>{% endif %}
     {% if form.resultado.errors %}<ul>{% for error in form.resultado.errors %}<li><a href="#{{ form.resultado.id_for_label }}">Resultado: {{ error }}</a></li>{% endfor %}</ul>{% endif %}
     {% if form.notas_resolucion.errors %}<ul>{% for error in form.notas_resolucion.errors %}<li><a href="#{{ form.notas_resolucion.id_for_label }}">Notas de resolución: {{ error }}</a></li>{% endfor %}</ul>{% endif %}
   </div>
@@ -18,4 +21,33 @@
     </form>
   {% endif %}
   <a class="boton secundario" href="{% url destino %}">Volver a {% if pagina == 'cola' %}Cola de atención{% else %}Atención actual{% endif %}</a>
+  {% if tramites_por_oficina %}
+    {{ tramites_por_oficina|json_script:"tramites-por-oficina-operador" }}
+    <script>
+      document.addEventListener("DOMContentLoaded", function() {
+        var selectOficina = document.getElementById("id_trasladar_oficina");
+        var selectTramite = document.getElementById("id_trasladar_tramite");
+        var dataScript = document.getElementById("tramites-por-oficina-operador");
+        if (!selectOficina || !selectTramite || !dataScript) return;
+        var mapa = JSON.parse(dataScript.textContent);
+        function poblar(oficinaId, seleccionado) {
+          var opciones = mapa[String(oficinaId)] || [];
+          selectTramite.innerHTML = "";
+          var optVacio = document.createElement("option");
+          optVacio.value = "";
+          optVacio.textContent = opciones.length ? "Selecciona un trámite" : "Sin trámites disponibles";
+          selectTramite.appendChild(optVacio);
+          opciones.forEach(function(tr) {
+            var opt = document.createElement("option");
+            opt.value = String(tr.id);
+            opt.textContent = tr.nombre;
+            if (String(seleccionado) === String(tr.id)) opt.selected = true;
+            selectTramite.appendChild(opt);
+          });
+        }
+        poblar(selectOficina.value, selectTramite.value);
+        selectOficina.addEventListener("change", function() { poblar(selectOficina.value, ""); });
+      });
+    </script>
+  {% endif %}
 {% endblock %}

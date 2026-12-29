@@ -108,6 +108,7 @@ class EventoFolio(RegistroFolioServicio):
         EDICION_CIUDADANO = "EDICION_CIUDADANO", "Edición de datos del ciudadano"
         TRASLADO = "TRASLADO", "Traslado de oficina/trámite"
         CIERRE_AUSENCIA = "CIERRE_AUSENCIA", "Cierre por ausencia"
+        NOTA_ATENCION = "NOTA_ATENCION", "Nota de atención"
 
     folio = FoliosForeignKey(Folio, on_delete=models.PROTECT, related_name="eventos")
     actor = FoliosForeignKey(
@@ -177,9 +178,30 @@ class EventoFolio(RegistroFolioServicio):
                         asignacion_autorizante__isnull=True, oficina_contexto__isnull=False,
                     )
                     | models.Q(
+                        operacion="TRASLADO", estado_anterior__isnull=False,
+                        estado_anterior="EN_ATENCION", estado_nuevo="EN_ESPERA",
+                        datos_iniciales__isnull=False, operador_responsable__isnull=False,
+                        actor=models.F("operador_responsable"),
+                        asignacion_autorizante__isnull=True, oficina_contexto__isnull=False,
+                    )
+                    | models.Q(
                         operacion="CIERRE_AUSENCIA", estado_anterior__isnull=False,
                         estado_anterior="EN_ESPERA", estado_nuevo="AUSENTE",
                         datos_iniciales__isnull=False, operador_responsable__isnull=True,
+                        asignacion_autorizante__isnull=True, oficina_contexto__isnull=False,
+                    )
+                    | models.Q(
+                        operacion="CIERRE_AUSENCIA", estado_anterior__isnull=False,
+                        estado_anterior="LLAMADO", estado_nuevo="AUSENTE",
+                        datos_iniciales__isnull=False, operador_responsable__isnull=False,
+                        actor=models.F("operador_responsable"),
+                        asignacion_autorizante__isnull=True, oficina_contexto__isnull=False,
+                    )
+                    | models.Q(
+                        operacion="NOTA_ATENCION", estado_anterior__isnull=False,
+                        estado_anterior="EN_ATENCION", estado_nuevo="EN_ATENCION",
+                        datos_iniciales__isnull=False, operador_responsable__isnull=False,
+                        actor=models.F("operador_responsable"),
                         asignacion_autorizante__isnull=True, oficina_contexto__isnull=False,
                     )
                 ),
@@ -193,13 +215,18 @@ class EventoFolio(RegistroFolioServicio):
 
 
 def validar_motivo(value):
-    if not value.strip():
+    if not isinstance(value, str) or not value.strip():
         raise ValidationError("El motivo debe tener contenido.", code="motivo_vacio")
 
 
 def validar_notas_resolucion(value):
     if not isinstance(value, str) or not value.strip():
         raise ValidationError("Las notas de resolución deben tener contenido.", code="notas_resolucion_vacias")
+
+
+def validar_nota_atencion(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValidationError("La nota de atención debe tener contenido.", code="nota_atencion_vacia")
 
 
 class PausaOperador(RegistroFolioServicio):
@@ -273,6 +300,9 @@ class SolicitudOperador(RegistroFolioServicio):
         LLAMAR = "LLAMAR", "Llamar"
         INICIAR = "INICIAR", "Iniciar atención"
         FINALIZAR = "FINALIZAR", "Finalizar"
+        CERRAR_AUSENCIA = "CERRAR_AUSENCIA", "Cerrar por ausencia"
+        NOTA_ATENCION = "NOTA_ATENCION", "Nota de atención"
+        TRASLADAR = "TRASLADAR", "Trasladar"
 
     class Resultado(models.TextChoices):
         PAUSADA = "PAUSADA", "Pausada"
@@ -288,6 +318,9 @@ class SolicitudOperador(RegistroFolioServicio):
         YA_EN_ATENCION = "YA_EN_ATENCION", "Ya en atención"
         FINALIZADO = "FINALIZADO", "Finalizado"
         DENEGADO = "DENEGADO", "Denegado"
+        AUSENTE = "AUSENTE", "Ausente"
+        NOTA_REGISTRADA = "NOTA_REGISTRADA", "Nota registrada"
+        TRASLADADO = "TRASLADADO", "Trasladado"
 
     operador = FoliosForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="solicitudes_operador"
@@ -297,13 +330,13 @@ class SolicitudOperador(RegistroFolioServicio):
         Folio, on_delete=models.PROTECT, null=True, blank=True,
         related_name="solicitudes_inicio_objetivo",
     )
-    operacion = models.CharField(max_length=12, choices=Operacion.choices)
+    operacion = models.CharField(max_length=20, choices=Operacion.choices)
     motivo_solicitado = models.TextField(null=True, blank=True)
     pausa_objetivo = FoliosForeignKey(
         PausaOperador, on_delete=models.PROTECT, null=True, blank=True,
         related_name="solicitudes_reanudacion",
     )
-    resultado = models.CharField(max_length=16, choices=Resultado.choices)
+    resultado = models.CharField(max_length=20, choices=Resultado.choices)
     pausa_resultado = FoliosForeignKey(
         PausaOperador, on_delete=models.PROTECT, null=True, blank=True,
         related_name="solicitudes_resultado",
@@ -396,6 +429,39 @@ class SolicitudOperador(RegistroFolioServicio):
                             evento_resultado__isnull=True, folio_objetivo__isnull=False,
                             folio_resultado__isnull=False, folio_objetivo=models.F("folio_resultado"),
                             resultado__in=["FINALIZADO", "DENEGADO"],
+                            evento_folio_resultado__isnull=False,
+                        )
+                    )
+                    | (
+                        models.Q(
+                            operacion="CERRAR_AUSENCIA", motivo_solicitado__isnull=False,
+                            motivo_solicitado__regex=r"\S",
+                            pausa_objetivo__isnull=True, pausa_resultado__isnull=True,
+                            evento_resultado__isnull=True, folio_objetivo__isnull=False,
+                            folio_resultado__isnull=False, folio_objetivo=models.F("folio_resultado"),
+                            resultado="AUSENTE",
+                            evento_folio_resultado__isnull=False,
+                        )
+                    )
+                    | (
+                        models.Q(
+                            operacion="NOTA_ATENCION", motivo_solicitado__isnull=False,
+                            motivo_solicitado__regex=r"\S",
+                            pausa_objetivo__isnull=True, pausa_resultado__isnull=True,
+                            evento_resultado__isnull=True, folio_objetivo__isnull=False,
+                            folio_resultado__isnull=False, folio_objetivo=models.F("folio_resultado"),
+                            resultado="NOTA_REGISTRADA",
+                            evento_folio_resultado__isnull=False,
+                        )
+                    )
+                    | (
+                        models.Q(
+                            operacion="TRASLADAR", motivo_solicitado__isnull=False,
+                            motivo_solicitado__regex=r"\S",
+                            pausa_objetivo__isnull=True, pausa_resultado__isnull=True,
+                            evento_resultado__isnull=True, folio_objetivo__isnull=False,
+                            folio_resultado__isnull=False, folio_objetivo=models.F("folio_resultado"),
+                            resultado="TRASLADADO",
                             evento_folio_resultado__isnull=False,
                         )
                     )

@@ -6,20 +6,35 @@ from django.db import DatabaseError
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_GET, require_POST
 
+from tramites.models import Tramite
 from usuarios.acceso import requiere_rol
 from usuarios.models import Usuario
 
+from .forms import oficinas_disponibles
 from .forms_operador import (
-    FormularioFinalizar, FormularioIniciar, FormularioLlamar, FormularioPausa, FormularioReanudar,
+    FormularioCerrarAusenciaOperador,
+    FormularioFinalizar,
+    FormularioIniciar,
+    FormularioLlamar,
+    FormularioNotaAtencion,
+    FormularioPausa,
+    FormularioReanudar,
+    FormularioTrasladarOperador,
 )
 from .lecturas_inicio_operador import consultar_inicio_actual_operador
+from .models import EventoFolio
 from .services_disponibilidad import (
     Disponibilidad, consultar_disponibilidad, pausar_operador, reanudar_operador,
 )
 from .services_llamado import EstadoLlamado, llamar_siguiente
 from .services_inicio import iniciar_atencion
-from .services_resolucion import finalizar_atencion
 from .services_operador import consultar_folio_actual_operador, consultar_pendientes_operador
+from .services_operador_acciones import (
+    agregar_nota_atencion,
+    cerrar_por_ausencia_operador,
+    trasladar_folio_operador,
+)
+from .services_resolucion import finalizar_atencion
 
 
 _ACCIONES = {
@@ -28,6 +43,9 @@ _ACCIONES = {
     "REANUDAR": ("Reanudar atención", "usuarios:operador_reanudar"),
     "INICIAR": ("Iniciar atención", "usuarios:operador_iniciar"),
     "FINALIZAR": ("Finalizar atención", "usuarios:operador_finalizar"),
+    "CERRAR_AUSENCIA": ("Confirmar cierre por ausencia", "usuarios:operador_ausente"),
+    "NOTA_ATENCION": ("Guardar nota", "usuarios:operador_nota"),
+    "TRASLADAR": ("Confirmar traslado", "usuarios:operador_trasladar"),
 }
 _RESULTADOS = {
     "LLAMADO": ("Se realizó el llamado. El folio quedó a tu cargo.", "llamado realizado"),
@@ -49,6 +67,52 @@ _RESULTADOS_RESOLUCION = {
     "FINALIZADO": ("Se finalizó la atención con éxito.", "atención finalizada"),
     "DENEGADO": ("Se registró la atención como denegada.", "atención denegada"),
 }
+_RESULTADOS_ACCIONES = {
+    "AUSENTE": ("Se cerró el folio por ausencia. Ya quedaste libre para llamar otro folio.", "cierre por ausencia"),
+    "NOTA_REGISTRADA": ("Se registró la nota de atención.", "nota registrada"),
+    "TRASLADADO": ("Se trasladó el folio a la oficina destino conservando su llegada original.", "folio trasladado"),
+}
+
+
+def _catalogos_traslado_operador():
+    oficinas = list(oficinas_disponibles())
+    tramites_por_oficina = {str(of.pk): [] for of in oficinas}
+    if oficinas:
+        for tramite in (
+            Tramite.objects.filter(
+                oficina_id__in=[of.pk for of in oficinas], activo=True
+            )
+            .order_by("nombre", "pk")
+            .values("id", "nombre", "oficina_id")
+        ):
+            tramites_por_oficina[str(tramite["oficina_id"])].append(
+                {"id": tramite["id"], "nombre": tramite["nombre"]}
+            )
+    return oficinas, tramites_por_oficina
+
+
+def _notas_folio_actual(folio_id):
+    eventos = list(
+        EventoFolio.objects.filter(
+            folio_id=folio_id,
+            operacion=EventoFolio.Operacion.NOTA_ATENCION,
+        )
+        .select_related("actor")
+        .order_by("-fecha", "-pk")
+    )
+    notas = []
+    for evento in eventos:
+        datos = evento.datos_iniciales if isinstance(evento.datos_iniciales, dict) else {}
+        texto = datos.get("nota")
+        if isinstance(texto, str) and texto.strip():
+            notas.append(
+                {
+                    "texto": texto.strip(),
+                    "fecha": evento.fecha,
+                    "actor": evento.actor,
+                }
+            )
+    return notas
 
 
 def _pantalla(request, pagina):
@@ -81,10 +145,16 @@ def _pantalla(request, pagina):
         contexto["form_llamar"] = FormularioLlamar(actor=request.user, destino=destino)
     if (
         pagina == "actual" and actual is not None and actual.estado == "LLAMADO"
-        and disponibilidad.pausa_abierta_id is None
-        and disponibilidad.disponibilidad == Disponibilidad.OCUPADO and not cambio
+        and not cambio
     ):
-        contexto["form_iniciar"] = FormularioIniciar(
+        if (
+            disponibilidad.pausa_abierta_id is None
+            and disponibilidad.disponibilidad == Disponibilidad.OCUPADO
+        ):
+            contexto["form_iniciar"] = FormularioIniciar(
+                actor=request.user, destino=destino, folio_id=actual.folio_id,
+            )
+        contexto["form_ausencia"] = FormularioCerrarAusenciaOperador(
             actor=request.user, destino=destino, folio_id=actual.folio_id,
         )
     if (
@@ -94,6 +164,19 @@ def _pantalla(request, pagina):
         contexto["form_finalizar"] = FormularioFinalizar(
             actor=request.user, destino=destino, folio_id=actual.folio_id,
         )
+        contexto["form_nota"] = FormularioNotaAtencion(
+            actor=request.user, destino=destino, folio_id=actual.folio_id,
+        )
+        oficinas_traslado, tramites_por_oficina = _catalogos_traslado_operador()
+        contexto["oficinas_traslado"] = oficinas_traslado
+        contexto["tramites_por_oficina"] = tramites_por_oficina
+        contexto["form_trasladar"] = FormularioTrasladarOperador(
+            actor=request.user,
+            destino=destino,
+            folio_id=actual.folio_id,
+            initial={"oficina": actual.oficina_id},
+        )
+        contexto["notas_atencion"] = _notas_folio_actual(actual.folio_id)
     if disponibilidad.pausa_abierta_id is not None:
         contexto["form_reanudar"] = FormularioReanudar(
             actor=request.user, destino=destino, pausa_id=disponibilidad.pausa_abierta_id,
@@ -131,11 +214,15 @@ def _error_accion(request, form, *, status=400):
     form.marcar_errores()
     destino = form.intencion.destino if form.intencion else "usuarios:operacion"
     texto, ruta = _ACCIONES[form.operacion]
-    return render(request, "operador/accion.html", {
+    contexto = {
         "form": form, "destino": destino, "accion_texto": texto, "accion_ruta": ruta,
         "pagina": "cola" if destino == "usuarios:operacion" else "actual",
         "messages": [],
-    }, status=status)
+    }
+    if form.operacion == "TRASLADAR":
+        _, tramites_por_oficina = _catalogos_traslado_operador()
+        contexto["tramites_por_oficina"] = tramites_por_oficina
+    return render(request, "operador/accion.html", contexto, status=status)
 
 
 def _procesar(request, formulario):
@@ -168,6 +255,29 @@ def _procesar(request, formulario):
                 resultado=form.cleaned_data["resultado"],
                 notas_resolucion=form.cleaned_data["notas_resolucion"],
             )
+        elif form.operacion == "CERRAR_AUSENCIA":
+            resultado = cerrar_por_ausencia_operador(
+                actor=request.user,
+                folio_id=intencion.folio_id,
+                solicitud_id=intencion.solicitud_id,
+                motivo=form.cleaned_data["motivo"],
+            )
+        elif form.operacion == "NOTA_ATENCION":
+            resultado = agregar_nota_atencion(
+                actor=request.user,
+                folio_id=intencion.folio_id,
+                solicitud_id=intencion.solicitud_id,
+                nota=form.cleaned_data["nota"],
+            )
+        elif form.operacion == "TRASLADAR":
+            resultado = trasladar_folio_operador(
+                actor=request.user,
+                folio_id=intencion.folio_id,
+                solicitud_id=intencion.solicitud_id,
+                nueva_oficina_id=form.cleaned_data["oficina"].pk,
+                nuevo_tramite_id=form.cleaned_data["tramite"].pk,
+                motivo=form.cleaned_data["motivo"],
+            )
         else:
             resultado = reanudar_operador(
                 actor=request.user, solicitud_id=intencion.solicitud_id, pausa_id=intencion.pausa_id,
@@ -182,6 +292,7 @@ def _procesar(request, formulario):
     resultados = (
         _RESULTADOS_INICIO if form.operacion == "INICIAR"
         else _RESULTADOS_RESOLUCION if form.operacion == "FINALIZAR"
+        else _RESULTADOS_ACCIONES if form.operacion in {"CERRAR_AUSENCIA", "NOTA_ATENCION", "TRASLADAR"}
         else _RESULTADOS
     )
     mensaje, historico = resultados[resultado.resultado]
@@ -190,6 +301,8 @@ def _procesar(request, formulario):
             f"Solicitud ya procesada. Resultado original: {historico}. "
             "No se ejecutó otra transición. Consulta el estado actual."
         ), extra_tags="operador")
+    elif form.operacion in {"CERRAR_AUSENCIA", "NOTA_ATENCION", "TRASLADAR"}:
+        messages.success(request, mensaje, extra_tags="operador")
     else:
         messages.info(request, mensaje, extra_tags="operador")
     destino = (
@@ -228,3 +341,21 @@ def iniciar(request):
 @require_POST
 def finalizar(request):
     return _procesar(request, FormularioFinalizar)
+
+
+@requiere_rol(Usuario.Rol.OPERADOR)
+@require_POST
+def cerrar_ausencia(request):
+    return _procesar(request, FormularioCerrarAusenciaOperador)
+
+
+@requiere_rol(Usuario.Rol.OPERADOR)
+@require_POST
+def registrar_nota(request):
+    return _procesar(request, FormularioNotaAtencion)
+
+
+@requiere_rol(Usuario.Rol.OPERADOR)
+@require_POST
+def trasladar(request):
+    return _procesar(request, FormularioTrasladarOperador)

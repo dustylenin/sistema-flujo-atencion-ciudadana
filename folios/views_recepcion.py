@@ -115,6 +115,10 @@ def _resumen_evento(evento) -> list[str]:
         notas = datos.get("notas_resolucion")
         if notas:
             lineas.append(f"Notas: {notas}")
+    elif evento.operacion == EventoFolio.Operacion.NOTA_ATENCION:
+        nota = datos.get("nota")
+        if nota:
+            lineas.append(f"Nota: {nota}")
     return lineas
 
 
@@ -185,6 +189,7 @@ def _contexto_detalle_atencion(
         if isinstance(evento.datos_iniciales, dict):
             texto_nota = (
                 evento.datos_iniciales.get("notas_resolucion")
+                or evento.datos_iniciales.get("nota")
                 or evento.datos_iniciales.get("notas")
             )
             if isinstance(texto_nota, str) and texto_nota.strip():

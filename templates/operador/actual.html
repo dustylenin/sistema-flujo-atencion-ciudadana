@@ -22,14 +22,32 @@
         <p class="aviso">Este folio está reservado a tu cargo. Cuando el ciudadano se presente, pulsa Iniciar atención.</p>
         {% if disponibilidad.pausa_abierta_id %}
           <p class="aviso" role="status">Primero debes reanudar para iniciar este folio. Reanudar no inicia automáticamente: después, pulsa Iniciar atención.</p>
-        {% elif form_iniciar %}
-          <form class="inicio-formulario" method="post" action="{% url 'usuarios:operador_iniciar' %}" data-envio-operador>
-            {% include 'operador/_formulario.html' with form=form_iniciar %}
-            <button class="boton primario" type="submit">Iniciar atención</button>
-          </form>
+        {% endif %}
+        {% if form_iniciar or form_ausencia %}
+          <div class="acciones" style="justify-content: flex-start; margin-top: 20px;">
+            {% if form_iniciar %}
+              <form class="inicio-formulario" style="margin-top: 0;" method="post" action="{% url 'usuarios:operador_iniciar' %}" data-envio-operador>
+                {% include 'operador/_formulario.html' with form=form_iniciar %}
+                <button class="boton primario" type="submit">Iniciar atención</button>
+              </form>
+            {% endif %}
+            {% if form_ausencia %}
+              <button type="button" class="boton secundario" id="btn-cerrar-ausencia" onclick="document.getElementById('dialog-cerrar-ausencia').showModal()">Cerrar por ausencia</button>
+            {% endif %}
+          </div>
         {% endif %}
       {% else %}
         <p class="aviso">La atención permanece a tu cargo. Pausar conserva su estado, responsabilidad y fecha de inicio.</p>
+        {% if form_nota or form_trasladar %}
+          <div class="acciones" style="justify-content: flex-start; margin-top: 16px; margin-bottom: 16px;">
+            {% if form_nota %}
+              <button type="button" class="boton secundario" id="btn-agregar-nota" onclick="document.getElementById('dialog-nota-atencion').showModal()">Agregar nota</button>
+            {% endif %}
+            {% if form_trasladar %}
+              <button type="button" class="boton secundario" id="btn-trasladar-folio" onclick="document.getElementById('dialog-trasladar-folio').showModal()">Trasladar folio</button>
+            {% endif %}
+          </div>
+        {% endif %}
         {% if form_finalizar %}
           <form class="finalizar-formulario" method="post" action="{% url 'usuarios:operador_finalizar' %}" data-envio-operador>
             {% include 'operador/_formulario.html' with form=form_finalizar %}
@@ -38,6 +56,121 @@
         {% endif %}
       {% endif %}
     </section>
+
+    {% if actual.estado == 'EN_ATENCION' %}
+      <section class="tarjeta" aria-labelledby="titulo-notas-atencion">
+        <div class="encabezado-folio">
+          <h2 id="titulo-notas-atencion" style="margin: 0;">Notas de atención</h2>
+          {% if form_nota %}
+            <button type="button" class="boton secundario" onclick="document.getElementById('dialog-nota-atencion').showModal()">Agregar nota</button>
+          {% endif %}
+        </div>
+        {% if notas_atencion %}
+          {% for nota in notas_atencion %}
+            <div class="aviso" style="margin-top: 12px;">
+              <p style="margin: 0 0 6px;">{{ nota.texto }}</p>
+              <p class="dato-secundario" style="margin: 0;">
+                {{ nota.fecha|date:"d/m/Y H:i:s T" }} · {{ nota.actor.first_name|default:nota.actor.username }} ({{ nota.actor.username }})
+              </p>
+            </div>
+          {% endfor %}
+        {% else %}
+          <p class="aviso" role="status" style="margin-top: 12px;">Todavía no hay notas de atención.</p>
+        {% endif %}
+      </section>
+    {% endif %}
+
+    {% if form_ausencia %}
+      <dialog id="dialog-cerrar-ausencia" class="tarjeta" aria-labelledby="titulo-modal-ausencia" style="max-width: 540px; width: 100%;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+          <h2 id="titulo-modal-ausencia" style="margin: 0;">Cerrar folio por ausencia</h2>
+          <button type="button" class="salir" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-cerrar-ausencia').close()" aria-label="Cerrar modal">✕</button>
+        </div>
+        <p class="aviso">El ciudadano no acudió al llamado. El folio pasará a estado Ausente y quedarás disponible para llamar otro folio.</p>
+        <form method="post" action="{% url 'usuarios:operador_ausente' %}" data-envio-operador>
+          {% include 'operador/_formulario.html' with form=form_ausencia %}
+          <div class="acciones" style="margin-top: 24px;">
+            <button type="button" class="boton secundario" onclick="document.getElementById('dialog-cerrar-ausencia').close()">Cancelar</button>
+            <button type="submit" class="boton primario">Confirmar cierre por ausencia</button>
+          </div>
+        </form>
+      </dialog>
+    {% endif %}
+
+    {% if form_nota %}
+      <dialog id="dialog-nota-atencion" class="tarjeta" aria-labelledby="titulo-modal-nota" style="max-width: 540px; width: 100%;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+          <h2 id="titulo-modal-nota" style="margin: 0;">Agregar nota de atención</h2>
+          <button type="button" class="salir" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-nota-atencion').close()" aria-label="Cerrar modal">✕</button>
+        </div>
+        <form method="post" action="{% url 'usuarios:operador_nota' %}" data-envio-operador>
+          {% include 'operador/_formulario.html' with form=form_nota %}
+          <div class="acciones" style="margin-top: 24px;">
+            <button type="button" class="boton secundario" onclick="document.getElementById('dialog-nota-atencion').close()">Cancelar</button>
+            <button type="submit" class="boton primario">Guardar nota</button>
+          </div>
+        </form>
+      </dialog>
+    {% endif %}
+
+    {% if form_trasladar %}
+      <dialog id="dialog-trasladar-folio" class="tarjeta" aria-labelledby="titulo-modal-trasladar" style="max-width: 560px; width: 100%;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+          <h2 id="titulo-modal-trasladar" style="margin: 0;">Trasladar folio por incidencia</h2>
+          <button type="button" class="salir" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-trasladar-folio').close()" aria-label="Cerrar modal">✕</button>
+        </div>
+        <p class="aviso">El folio volverá a estado En espera en la oficina destino conservando su fecha y hora de llegada original, y quedarás libre.</p>
+        <form method="post" action="{% url 'usuarios:operador_trasladar' %}" data-envio-operador>
+          {% include 'operador/_formulario.html' with form=form_trasladar %}
+          <div class="acciones" style="margin-top: 24px;">
+            <button type="button" class="boton secundario" onclick="document.getElementById('dialog-trasladar-folio').close()">Cancelar</button>
+            <button type="submit" class="boton primario">Confirmar traslado</button>
+          </div>
+        </form>
+      </dialog>
+    {% endif %}
+
+    {% if tramites_por_oficina %}
+      {{ tramites_por_oficina|json_script:"tramites-por-oficina-operador" }}
+    {% endif %}
+    <script>
+      document.addEventListener("DOMContentLoaded", function() {
+        ["dialog-cerrar-ausencia", "dialog-nota-atencion", "dialog-trasladar-folio"].forEach(function(id) {
+          var modal = document.getElementById(id);
+          if (modal) {
+            modal.addEventListener("click", function(event) {
+              if (event.target === modal) modal.close();
+            });
+          }
+        });
+
+        var selectOficina = document.getElementById("id_trasladar_oficina");
+        var selectTramite = document.getElementById("id_trasladar_tramite");
+        var dataScript = document.getElementById("tramites-por-oficina-operador");
+        if (selectOficina && selectTramite && dataScript) {
+          var mapaTramites = JSON.parse(dataScript.textContent);
+          function poblarTramites(oficinaId, seleccionado) {
+            var opciones = mapaTramites[String(oficinaId)] || [];
+            selectTramite.innerHTML = "";
+            var optVacio = document.createElement("option");
+            optVacio.value = "";
+            optVacio.textContent = opciones.length ? "Selecciona un trámite" : "Sin trámites disponibles";
+            selectTramite.appendChild(optVacio);
+            opciones.forEach(function(tr) {
+              var opt = document.createElement("option");
+              opt.value = String(tr.id);
+              opt.textContent = tr.nombre;
+              if (String(seleccionado) === String(tr.id)) opt.selected = true;
+              selectTramite.appendChild(opt);
+            });
+          }
+          poblarTramites(selectOficina.value, selectTramite.value);
+          selectOficina.addEventListener("change", function() {
+            poblarTramites(selectOficina.value, "");
+          });
+        }
+      });
+    </script>
   {% else %}
     <section class="tarjeta" aria-labelledby="titulo-vacio">
       <h2 id="titulo-vacio">Sin folio actual</h2>
