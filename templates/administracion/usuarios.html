@@ -12,8 +12,44 @@
     <button class="boton primario" type="button" id="btn-nuevo-usuario" onclick="document.getElementById('dialog-nuevo-usuario').showModal()">Nuevo usuario</button>
   </div>
 
+  <section class="tarjeta" aria-labelledby="titulo-filtros">
+    <h2 id="titulo-filtros">Filtros de búsqueda</h2>
+    <p class="ayuda">Filtra usuarios por nombre, cuenta, rol funcional o estado de la cuenta.</p>
+    <form method="get" action="{% url 'usuarios:gestion_usuarios' %}">
+      <div class="dos-columnas">
+        <div class="grupo grupo-campo">
+          <label for="filtro-q">Buscar usuario</label>
+          <input type="search" id="filtro-q" name="q" class="campo" placeholder="Nombre o cuenta de usuario" value="{{ filtro_q }}">
+        </div>
+        <div class="grupo grupo-campo">
+          <label for="filtro-rol">Rol</label>
+          <select id="filtro-rol" name="rol" class="campo">
+            <option value="todos"{% if filtro_rol == 'todos' %} selected{% endif %}>Todos</option>
+            {% for valor, etiqueta in roles %}
+              <option value="{{ valor }}"{% if filtro_rol == valor %} selected{% endif %}>{{ etiqueta }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="grupo grupo-campo">
+        <label for="filtro-estado">Estado</label>
+        <select id="filtro-estado" name="estado" class="campo">
+          <option value="todos"{% if filtro_estado == 'todos' %} selected{% endif %}>Todos</option>
+          <option value="activo"{% if filtro_estado == 'activo' %} selected{% endif %}>Activo</option>
+          <option value="inactivo"{% if filtro_estado == 'inactivo' %} selected{% endif %}>Inactivo</option>
+        </select>
+      </div>
+      <div class="acciones" style="margin-top: 20px;">
+        {% if filtro_q or filtro_rol != 'todos' or filtro_estado != 'todos' %}
+          <a class="boton secundario" href="{% url 'usuarios:gestion_usuarios' %}">Limpiar filtros</a>
+        {% endif %}
+        <button class="boton primario" type="submit">Aplicar filtros</button>
+      </div>
+    </form>
+  </section>
+
   <section class="tarjeta" aria-labelledby="titulo-usuarios">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 16px;">
       <h2 id="titulo-usuarios" style="margin: 0;">Usuarios registrados</h2>
       <button class="boton primario" type="button" onclick="document.getElementById('dialog-nuevo-usuario').showModal()">Nuevo usuario</button>
     </div>
@@ -54,15 +90,39 @@
               </td>
               <td>
                 <div class="acciones" style="justify-content: flex-start; gap: 8px;">
-                  <button class="boton secundario" type="button">Editar</button>
-                  <button class="boton secundario" type="button">{% if usuario.is_active %}Desactivar{% else %}Activar{% endif %}</button>
+                  <button
+                    class="boton secundario"
+                    type="button"
+                    data-editar-usuario="{{ usuario.pk }}"
+                    data-first-name="{{ usuario.first_name }}"
+                    data-username="{{ usuario.username }}"
+                    data-rol="{{ usuario.rol }}"
+                    data-is-active="{% if usuario.is_active %}true{% else %}false{% endif %}"
+                    data-es-propio="{% if usuario.pk == user.pk %}true{% else %}false{% endif %}"
+                    data-editar-url="{% url 'usuarios:editar_usuario' usuario.pk %}"
+                    data-password-url="{% url 'usuarios:cambiar_password_usuario' usuario.pk %}"
+                  >Editar</button>
+                  {% if usuario.pk == user.pk and usuario.is_active %}
+                    <button class="boton secundario" type="button" disabled title="No puedes desactivar tu propia cuenta">Desactivar</button>
+                  {% else %}
+                    <form method="post" action="{% url 'usuarios:cambiar_estado_usuario' usuario.pk %}" style="margin: 0;">
+                      {% csrf_token %}
+                      <button class="boton secundario" type="submit">{% if usuario.is_active %}Desactivar{% else %}Activar{% endif %}</button>
+                    </form>
+                  {% endif %}
                 </div>
               </td>
             </tr>
           {% empty %}
             <tr>
               <td colspan="6">
-                <p class="aviso" role="status">No hay usuarios registrados en el sistema.</p>
+                <p class="aviso" role="status">
+                  {% if filtro_q or filtro_rol != 'todos' or filtro_estado != 'todos' %}
+                    No se encontraron usuarios que coincidan con los filtros aplicados.
+                  {% else %}
+                    No hay usuarios registrados en el sistema.
+                  {% endif %}
+                </p>
               </td>
             </tr>
           {% endfor %}
@@ -154,19 +214,276 @@
     </form>
   </dialog>
 
+  <dialog id="dialog-editar-usuario" class="tarjeta" aria-labelledby="titulo-modal-editar" style="max-width: 560px; width: 100%;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+      <h2 id="titulo-modal-editar" style="margin: 0;">Editar usuario</h2>
+      <button type="button" class="salir" id="btn-cerrar-modal-editar" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-editar-usuario').close()" aria-label="Cerrar modal">✕</button>
+    </div>
+    {% if form_editar.errors %}
+      <div class="error resumen" role="alert" tabindex="-1">
+        <strong>Revisa los datos antes de guardar.</strong>
+        <ul>
+          {% for field in form_editar %}
+            {% for error in field.errors %}
+              <li>{{ field.label }}: {{ error }}</li>
+            {% endfor %}
+          {% endfor %}
+          {% for error in form_editar.non_field_errors %}
+            <li>{{ error }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+    <form method="post" id="form-editar-usuario" action="{% if usuario_editando %}{% url 'usuarios:editar_usuario' usuario_editando.pk %}{% endif %}">
+      {% csrf_token %}
+      <div class="grupo grupo-campo">
+        <label for="id_editar_first_name">Nombre completo <span aria-hidden="true">*</span></label>
+        <input type="text" name="first_name" id="id_editar_first_name" class="campo" required maxlength="150" placeholder="Ej. Ana María López" value="{% if form_editar.is_bound %}{{ form_editar.first_name.value|default_if_none:'' }}{% elif usuario_editando %}{{ usuario_editando.first_name }}{% endif %}"{% if form_editar.first_name.errors %} aria-invalid="true"{% endif %}>
+        {% if form_editar.first_name.errors %}
+          <div class="errorlist">{{ form_editar.first_name.errors }}</div>
+        {% endif %}
+      </div>
+      <div class="grupo grupo-campo">
+        <label for="id_editar_username">Cuenta de usuario <span aria-hidden="true">*</span></label>
+        <input type="text" name="username" id="id_editar_username" class="campo" required maxlength="150" placeholder="Ej. ana.lopez" autocomplete="off" value="{% if form_editar.is_bound %}{{ form_editar.username.value|default_if_none:'' }}{% elif usuario_editando %}{{ usuario_editando.username }}{% endif %}"{% if form_editar.username.errors %} aria-invalid="true"{% endif %}>
+        {% if form_editar.username.errors %}
+          <div class="errorlist">{{ form_editar.username.errors }}</div>
+        {% endif %}
+      </div>
+      <div class="dos-columnas">
+        <div class="grupo grupo-campo">
+          <label for="id_editar_rol">Rol <span aria-hidden="true">*</span></label>
+          <select name="rol" id="id_editar_rol" class="campo"{% if usuario_editando and usuario_editando.rol == 'OPERADOR' or usuario_editando and usuario_editando.pk == user.pk %} disabled{% endif %}{% if form_editar.rol.errors %} aria-invalid="true"{% endif %}>
+            {% for valor, etiqueta in roles %}
+              <option value="{{ valor }}"{% if form_editar.is_bound and form_editar.rol.value == valor %} selected{% elif not form_editar.is_bound and usuario_editando and usuario_editando.rol == valor %} selected{% endif %}>{{ etiqueta }}</option>
+            {% endfor %}
+          </select>
+          <p class="ayuda" id="ayuda-editar-rol" style="{% if usuario_editando and usuario_editando.rol == 'OPERADOR' or usuario_editando and usuario_editando.pk == user.pk %}display: block;{% else %}display: none;{% endif %}">
+            {% if usuario_editando and usuario_editando.pk == user.pk %}
+              No puedes cambiar tu propio rol fuera de Administrador.
+            {% else %}
+              El rol de una cuenta Operador queda bloqueado y no puede cambiarse.
+            {% endif %}
+          </p>
+          {% if form_editar.rol.errors %}
+            <div class="errorlist">{{ form_editar.rol.errors }}</div>
+          {% endif %}
+        </div>
+        <div class="grupo grupo-campo">
+          <label for="id_editar_is_active">Estado <span aria-hidden="true">*</span></label>
+          <select name="is_active" id="id_editar_is_active" class="campo"{% if usuario_editando and usuario_editando.pk == user.pk %} disabled{% endif %}{% if form_editar.is_active.errors %} aria-invalid="true"{% endif %}>
+            <option value="true"{% if form_editar.is_bound %}{% if form_editar.is_active.value|stringformat:'s' != 'false' and form_editar.is_active.value|stringformat:'s' != 'False' %} selected{% endif %}{% elif not usuario_editando or usuario_editando.is_active %} selected{% endif %}>Activo</option>
+            <option value="false"{% if form_editar.is_bound %}{% if form_editar.is_active.value|stringformat:'s' == 'false' or form_editar.is_active.value|stringformat:'s' == 'False' %} selected{% endif %}{% elif usuario_editando and not usuario_editando.is_active %} selected{% endif %}>Inactivo</option>
+          </select>
+          <p class="ayuda" id="ayuda-editar-estado" style="{% if usuario_editando and usuario_editando.pk == user.pk %}display: block;{% else %}display: none;{% endif %}">
+            No puedes desactivar tu propia cuenta de administrador.
+          </p>
+          {% if form_editar.is_active.errors %}
+            <div class="errorlist">{{ form_editar.is_active.errors }}</div>
+          {% endif %}
+        </div>
+      </div>
+      <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid #e4dfdc; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <button
+          type="button"
+          class="boton secundario"
+          id="btn-abrir-password-desde-editar"
+          data-password-url="{% if usuario_editando %}{% url 'usuarios:cambiar_password_usuario' usuario_editando.pk %}{% endif %}"
+          data-usuario-etiqueta="{% if usuario_editando %}{{ usuario_editando.first_name|default:usuario_editando.username }} ({{ usuario_editando.username }}){% endif %}"
+        >Cambiar contraseña</button>
+        <div class="acciones">
+          <button type="button" class="boton secundario" onclick="document.getElementById('dialog-editar-usuario').close()">Cancelar</button>
+          <button type="submit" class="boton primario">Guardar cambios</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialog-cambiar-password" class="tarjeta" aria-labelledby="titulo-modal-password" style="max-width: 520px; width: 100%;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+      <h2 id="titulo-modal-password" style="margin: 0;">Cambiar contraseña</h2>
+      <button type="button" class="salir" id="btn-cerrar-modal-password" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-cambiar-password').close()" aria-label="Cerrar modal">✕</button>
+    </div>
+    <p class="ayuda" id="subtitulo-modal-password">
+      {% if usuario_password %}
+        Cuenta: <strong>{{ usuario_password.first_name|default:usuario_password.username }} ({{ usuario_password.username }})</strong>
+      {% else %}
+        Asigna una nueva contraseña para la cuenta seleccionada.
+      {% endif %}
+    </p>
+    {% if form_password.errors %}
+      <div class="error resumen" role="alert" tabindex="-1">
+        <strong>Revisa la contraseña antes de guardar.</strong>
+        <ul>
+          {% for field in form_password %}
+            {% for error in field.errors %}
+              <li>{{ field.label }}: {{ error }}</li>
+            {% endfor %}
+          {% endfor %}
+          {% for error in form_password.non_field_errors %}
+            <li>{{ error }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+    {% endif %}
+    <form method="post" id="form-cambiar-password" action="{% if usuario_password %}{% url 'usuarios:cambiar_password_usuario' usuario_password.pk %}{% endif %}">
+      {% csrf_token %}
+      <div class="grupo grupo-campo">
+        <label for="id_cambiar_password">Nueva contraseña <span aria-hidden="true">*</span></label>
+        <input type="password" name="password" id="id_cambiar_password" class="campo" required autocomplete="new-password" placeholder="Ingresa la nueva contraseña"{% if form_password.password.errors %} aria-invalid="true"{% endif %}>
+        {% if form_password.password.errors %}
+          <div class="errorlist">{{ form_password.password.errors }}</div>
+        {% endif %}
+      </div>
+      <div class="grupo grupo-campo">
+        <label for="id_cambiar_password_confirm">Confirmar contraseña <span aria-hidden="true">*</span></label>
+        <input type="password" name="password_confirm" id="id_cambiar_password_confirm" class="campo" required autocomplete="new-password" placeholder="Repite la nueva contraseña"{% if form_password.password_confirm.errors %} aria-invalid="true"{% endif %}>
+        {% if form_password.password_confirm.errors %}
+          <div class="errorlist">{{ form_password.password_confirm.errors }}</div>
+        {% endif %}
+      </div>
+      <div class="grupo grupo-campo">
+        <label for="id_mostrar_passwords" style="display: flex; align-items: center; gap: 8px; font-weight: normal; cursor: pointer;">
+          <input type="checkbox" id="id_mostrar_passwords" style="width: 18px; height: 18px;">
+          <span>Mostrar contraseñas</span>
+        </label>
+      </div>
+      <div class="acciones" style="margin-top: 24px;">
+        <button type="button" class="boton secundario" onclick="document.getElementById('dialog-cambiar-password').close()">Cancelar</button>
+        <button type="submit" class="boton primario">Guardar contraseña</button>
+      </div>
+    </form>
+  </dialog>
+
   <script>
     document.addEventListener("DOMContentLoaded", function() {
-      var modal = document.getElementById("dialog-nuevo-usuario");
-      if (modal) {
-        modal.addEventListener("click", function(event) {
-          if (event.target === modal) {
-            modal.close();
+      var modalCrear = document.getElementById("dialog-nuevo-usuario");
+      var modalEditar = document.getElementById("dialog-editar-usuario");
+      var modalPassword = document.getElementById("dialog-cambiar-password");
+      var formEditar = document.getElementById("form-editar-usuario");
+      var formPassword = document.getElementById("form-cambiar-password");
+      var inputEditarNombre = document.getElementById("id_editar_first_name");
+      var inputEditarUsername = document.getElementById("id_editar_username");
+      var selectEditarRol = document.getElementById("id_editar_rol");
+      var selectEditarEstado = document.getElementById("id_editar_is_active");
+      var ayudaEditarRol = document.getElementById("ayuda-editar-rol");
+      var ayudaEditarEstado = document.getElementById("ayuda-editar-estado");
+      var btnAbrirPassword = document.getElementById("btn-abrir-password-desde-editar");
+      var subtituloPassword = document.getElementById("subtitulo-modal-password");
+      var inputNuevaPass = document.getElementById("id_cambiar_password");
+      var inputConfirmPass = document.getElementById("id_cambiar_password_confirm");
+      var checkMostrarPass = document.getElementById("id_mostrar_passwords");
+
+      function conectarBackdrop(dialog) {
+        if (!dialog) return;
+        dialog.addEventListener("click", function(event) {
+          if (event.target === dialog) {
+            dialog.close();
           }
         });
-        {% if form.errors %}
-          modal.showModal();
-        {% endif %}
       }
+
+      conectarBackdrop(modalCrear);
+      conectarBackdrop(modalEditar);
+      conectarBackdrop(modalPassword);
+
+      document.querySelectorAll("[data-editar-usuario]").forEach(function(btn) {
+        btn.addEventListener("click", function() {
+          if (!modalEditar || !formEditar) return;
+          var firstName = btn.getAttribute("data-first-name") || "";
+          var username = btn.getAttribute("data-username") || "";
+          var rol = btn.getAttribute("data-rol") || "";
+          var isActive = btn.getAttribute("data-is-active") === "false" ? "false" : "true";
+          var esPropio = btn.getAttribute("data-es-propio") === "true";
+          var editarUrl = btn.getAttribute("data-editar-url") || "";
+          var passwordUrl = btn.getAttribute("data-password-url") || "";
+          var etiqueta = (firstName ? firstName + " (" + username + ")" : username);
+
+          formEditar.setAttribute("action", editarUrl);
+          if (inputEditarNombre) {
+            inputEditarNombre.value = firstName;
+            inputEditarNombre.removeAttribute("aria-invalid");
+          }
+          if (inputEditarUsername) {
+            inputEditarUsername.value = username;
+            inputEditarUsername.removeAttribute("aria-invalid");
+          }
+          if (selectEditarRol) {
+            selectEditarRol.value = rol;
+            selectEditarRol.disabled = (rol === "OPERADOR" || esPropio);
+            selectEditarRol.removeAttribute("aria-invalid");
+          }
+          if (ayudaEditarRol) {
+            if (esPropio) {
+              ayudaEditarRol.textContent = "No puedes cambiar tu propio rol fuera de Administrador.";
+              ayudaEditarRol.style.display = "block";
+            } else if (rol === "OPERADOR") {
+              ayudaEditarRol.textContent = "El rol de una cuenta Operador queda bloqueado y no puede cambiarse.";
+              ayudaEditarRol.style.display = "block";
+            } else {
+              ayudaEditarRol.style.display = "none";
+            }
+          }
+          if (selectEditarEstado) {
+            selectEditarEstado.value = isActive;
+            selectEditarEstado.disabled = esPropio;
+            selectEditarEstado.removeAttribute("aria-invalid");
+          }
+          if (ayudaEditarEstado) {
+            ayudaEditarEstado.style.display = esPropio ? "block" : "none";
+          }
+          if (btnAbrirPassword) {
+            btnAbrirPassword.setAttribute("data-password-url", passwordUrl);
+            btnAbrirPassword.setAttribute("data-usuario-etiqueta", etiqueta);
+          }
+          modalEditar.showModal();
+        });
+      });
+
+      if (btnAbrirPassword) {
+        btnAbrirPassword.addEventListener("click", function() {
+          if (!modalPassword || !formPassword) return;
+          var passwordUrl = btnAbrirPassword.getAttribute("data-password-url") || "";
+          var etiqueta = btnAbrirPassword.getAttribute("data-usuario-etiqueta") || "";
+          formPassword.setAttribute("action", passwordUrl);
+          if (subtituloPassword) {
+            subtituloPassword.textContent = etiqueta ? "Cuenta: " + etiqueta : "Asigna una nueva contraseña para la cuenta seleccionada.";
+          }
+          if (inputNuevaPass) {
+            inputNuevaPass.value = "";
+            inputNuevaPass.type = "password";
+            inputNuevaPass.removeAttribute("aria-invalid");
+          }
+          if (inputConfirmPass) {
+            inputConfirmPass.value = "";
+            inputConfirmPass.type = "password";
+            inputConfirmPass.removeAttribute("aria-invalid");
+          }
+          if (checkMostrarPass) {
+            checkMostrarPass.checked = false;
+          }
+          if (modalEditar && modalEditar.open) {
+            modalEditar.close();
+          }
+          modalPassword.showModal();
+        });
+      }
+
+      if (checkMostrarPass) {
+        checkMostrarPass.addEventListener("change", function() {
+          var tipo = checkMostrarPass.checked ? "text" : "password";
+          if (inputNuevaPass) inputNuevaPass.type = tipo;
+          if (inputConfirmPass) inputConfirmPass.type = tipo;
+        });
+      }
+
+      {% if abrir_modal_crear or form.errors %}
+        if (modalCrear) modalCrear.showModal();
+      {% elif abrir_modal_editar or form_editar.errors %}
+        if (modalEditar) modalEditar.showModal();
+      {% elif abrir_modal_password or form_password.errors %}
+        if (modalPassword) modalPassword.showModal();
+      {% endif %}
     });
   </script>
 {% endblock %}
