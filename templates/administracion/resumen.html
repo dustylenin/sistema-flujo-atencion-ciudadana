@@ -1,18 +1,185 @@
 {% extends "administracion/base.html" %}
-{% block title %}Resumen{% endblock %}
+{% block title %}Resumen operativo{% endblock %}
 {% block ubicacion %}Resumen{% endblock %}
 
 {% block content %}
   <div class="titulo-pagina">
     <div>
       <p class="ceja">Panel de administración</p>
-      <h1>Resumen</h1>
-      <p class="introduccion">Panel principal de administración del sistema.</p>
+      <h1>Resumen operativo</h1>
+      <p class="introduccion">
+        Periodo consultado:
+        {% if fecha_desde == fecha_hasta %}
+          {{ fecha_desde|date:"d/m/Y" }}
+        {% else %}
+          {{ fecha_desde|date:"d/m/Y" }} al {{ fecha_hasta|date:"d/m/Y" }}
+        {% endif %}
+        {% if oficina_seleccionada %} · Oficina: {{ oficina_seleccionada.nombre }}{% else %} · Todas las oficinas{% endif %}.
+        Actualizado a las {{ actualizado_en|date:"H:i:s T" }}.
+      </p>
     </div>
+    <a class="boton secundario" href="{{ url_actualizar }}">Actualizar</a>
   </div>
 
-  <section class="tarjeta">
-    <h2>Resumen</h2>
-    <p>Bienvenido al panel de administración del Sistema de Atención Ciudadana.</p>
+  <section class="tarjeta" aria-labelledby="titulo-filtros-resumen">
+    <h2 id="titulo-filtros-resumen">Filtros de periodo y oficina</h2>
+    {% if fecha_invalida %}
+      <p class="aviso" role="status">Alguna fecha ingresada no tenía formato válido (AAAA-MM-DD); se normalizó a la fecha actual.</p>
+    {% endif %}
+    {% if fechas_invertidas %}
+      <p class="aviso" role="status">La fecha inicial era posterior a la fecha final; el rango se ajustó automáticamente.</p>
+    {% endif %}
+    <div class="acciones" style="justify-content: flex-start; margin-top: 12px; margin-bottom: 16px;">
+      <a class="boton secundario" href="{% url 'usuarios:administracion' %}?desde={{ presets.hoy_desde }}&amp;hasta={{ presets.hoy_hasta }}{% if filtro_oficina %}&amp;oficina={{ filtro_oficina }}{% endif %}">Hoy</a>
+      <a class="boton secundario" href="{% url 'usuarios:administracion' %}?desde={{ presets.siete_desde }}&amp;hasta={{ presets.hoy_hasta }}{% if filtro_oficina %}&amp;oficina={{ filtro_oficina }}{% endif %}">Últimos 7 días</a>
+      <a class="boton secundario" href="{% url 'usuarios:administracion' %}?desde={{ presets.treinta_desde }}&amp;hasta={{ presets.hoy_hasta }}{% if filtro_oficina %}&amp;oficina={{ filtro_oficina }}{% endif %}">Últimos 30 días</a>
+    </div>
+    <form method="get" action="{% url 'usuarios:administracion' %}">
+      <div class="dos-columnas">
+        <div class="grupo grupo-campo">
+          <label for="id_filtro_desde">Desde</label>
+          <input type="date" id="id_filtro_desde" name="desde" class="campo" value="{{ filtro_desde }}">
+        </div>
+        <div class="grupo grupo-campo">
+          <label for="id_filtro_hasta">Hasta</label>
+          <input type="date" id="id_filtro_hasta" name="hasta" class="campo" value="{{ filtro_hasta }}">
+        </div>
+      </div>
+      <div class="grupo grupo-campo">
+        <label for="id_filtro_oficina">Oficina</label>
+        <select id="id_filtro_oficina" name="oficina" class="campo">
+          <option value="">Todas las oficinas</option>
+          {% for of in oficinas_filtro %}
+            <option value="{{ of.pk }}"{% if filtro_oficina == of.pk|stringformat:'s' %} selected{% endif %}>
+              {{ of.nombre }}{% if not of.activo %} (Inactiva){% endif %}
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="acciones" style="justify-content: flex-start; margin-top: 20px;">
+        <button type="submit" class="boton primario">Aplicar filtros</button>
+        {% if hay_filtros %}
+          <a class="boton secundario" href="{% url 'usuarios:administracion' %}">Limpiar filtros</a>
+        {% endif %}
+      </div>
+    </form>
+  </section>
+
+  <div class="dos-columnas" style="margin-bottom: 8px;" aria-label="Indicadores clave del periodo">
+    <section class="tarjeta" aria-labelledby="kpi-total-folios">
+      <p class="ceja" id="kpi-total-folios">Folios registrados</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ kpis.total }}</p>
+      <p class="ayuda" style="margin: 0;">
+        En espera: <strong>{{ kpis.en_espera }}</strong> · Llamado: <strong>{{ kpis.llamado }}</strong> · En atención: <strong>{{ kpis.en_atencion }}</strong>
+      </p>
+    </section>
+
+    <section class="tarjeta" aria-labelledby="kpi-cerrados">
+      <p class="ceja" id="kpi-cerrados">Atenciones cerradas y tasa de finalización</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ kpis.tasa_finalizacion }}</p>
+      <p class="ayuda" style="margin: 0;">
+        Finalizados: <strong>{{ kpis.finalizados }}</strong> · Denegados: <strong>{{ kpis.denegados }}</strong> · Ausentes: <strong>{{ kpis.ausentes }}</strong> (Total: {{ kpis.cerrados }})
+      </p>
+    </section>
+
+    <section class="tarjeta" aria-labelledby="kpi-espera-promedio">
+      <p class="ceja" id="kpi-espera-promedio">Tiempo promedio de espera</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ kpis.espera_promedio_texto }}</p>
+      <p class="ayuda" style="margin: 0;">Promedio entre llegada original e inicio de atención en el periodo</p>
+    </section>
+
+    <section class="tarjeta" aria-labelledby="kpi-incidencias-pausas">
+      <p class="ceja" id="kpi-incidencias-pausas">Incidencias y pausas</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ kpis.traslados }} {% if kpis.traslados == 1 %}traslado{% else %}traslados{% endif %}</p>
+      <p class="ayuda" style="margin: 0;">
+        Cierres por ausencia: <strong>{{ kpis.cierres_ausencia }}</strong> · Pausas del periodo: <strong>{{ kpis.pausas_periodo }}</strong> (abiertas ahora: <strong>{{ kpis.pausas_abiertas }}</strong>)
+      </p>
+    </section>
+  </div>
+
+  <section class="tarjeta" aria-labelledby="titulo-desglose-oficinas">
+    <h2 id="titulo-desglose-oficinas">Desglose por oficina</h2>
+    <p class="ayuda">Folios registrados en el periodo, traslados recibidos y disponibilidad en vivo de operadores asignados.</p>
+
+    <div class="tabla-contenedor" role="region" aria-label="Desglose operativo por oficina" tabindex="0">
+      <table>
+        <caption class="solo-lectores">Resumen de folios, traslados y operadores por oficina</caption>
+        <thead>
+          <tr>
+            <th scope="col">Oficina</th>
+            <th scope="col">Registrados</th>
+            <th scope="col">En espera</th>
+            <th scope="col">En atención</th>
+            <th scope="col">Finalizados</th>
+            <th scope="col">Denegados</th>
+            <th scope="col">Ausentes</th>
+            <th scope="col">Traslados</th>
+            <th scope="col">Operadores</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for fila in desglose_oficinas %}
+            <tr>
+              <th scope="row">
+                <strong>{{ fila.oficina.nombre }}</strong>
+                {% if not fila.oficina.activo %}
+                  <span class="dato-secundario"><span class="estado">Inactiva</span></span>
+                {% endif %}
+              </th>
+              <td><strong>{{ fila.registrados }}</strong></td>
+              <td>{{ fila.en_espera }}</td>
+              <td>{{ fila.en_atencion }}</td>
+              <td>{{ fila.finalizados }}</td>
+              <td>{{ fila.denegados }}</td>
+              <td>{{ fila.ausentes }}</td>
+              <td>{{ fila.traslados }}</td>
+              <td>
+                <strong>{{ fila.operadores_activos }} {% if fila.operadores_activos == 1 %}activo{% else %}activos{% endif %}</strong>
+                <span class="dato-secundario">En pausa: {{ fila.operadores_en_pausa }}</span>
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="9">
+                <p class="aviso" role="status">No hay oficinas registradas para mostrar en este periodo.</p>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-estado-vivo">
+    <h2 id="titulo-estado-vivo">Estado operativo actual (en vivo) y accesos rápidos</h2>
+    <p class="ayuda">Panorama actual de catálogos, cuentas operativas y pausas abiertas en este momento.</p>
+    <dl class="confirmacion" style="margin-top: 16px;">
+      <div>
+        <dt>Oficinas activas</dt>
+        <dd>{{ estado_vivo.oficinas_activas }}</dd>
+      </div>
+      <div>
+        <dt>Trámites activos</dt>
+        <dd>{{ estado_vivo.tramites_activos }}</dd>
+      </div>
+      <div>
+        <dt>Operadores activos</dt>
+        <dd>{{ estado_vivo.operadores_activos }}</dd>
+      </div>
+      <div>
+        <dt>Operadores en pausa ahora</dt>
+        <dd>
+          <span class="estado {% if estado_vivo.operadores_en_pausa > 0 %}disponibilidad-en_pausa{% else %}disponibilidad-libre{% endif %}">
+            {{ estado_vivo.operadores_en_pausa }}
+          </span>
+        </dd>
+      </div>
+    </dl>
+    <div class="acciones" style="justify-content: flex-start; margin-top: 20px;">
+      <a class="boton secundario" href="{% url 'oficinas:gestion_oficinas' %}">Oficinas</a>
+      <a class="boton secundario" href="{% url 'tramites:gestion_tramites' %}">Trámites</a>
+      <a class="boton secundario" href="{% url 'usuarios:gestion_usuarios' %}">Usuarios</a>
+      <a class="boton secundario" href="{% url 'usuarios:gestion_asignaciones' %}">Asignaciones</a>
+    </div>
   </section>
 {% endblock %}

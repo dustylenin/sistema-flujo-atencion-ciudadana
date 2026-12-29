@@ -6,6 +6,7 @@ from .acceso import DESTINOS, destino_por_rol, requiere_rol
 from .forms import FormularioAcceso
 from .models import Usuario
 from .views_admin import gestion_usuarios  # noqa: F401
+from .views_resumen import administracion  # noqa: F401
 
 
 class AccesoView(LoginView):
@@ -32,12 +33,3 @@ def inicio(request):
 
 def _destino(request, titulo):
     return render(request, "usuarios/destino.html", {"titulo": titulo})
-
-
-@requiere_rol(Usuario.Rol.ADMINISTRADOR)
-def administracion(request):
-    return render(
-        request,
-        "administracion/resumen.html",
-        {"seccion": "resumen", "pagina": "resumen"},
-    )
