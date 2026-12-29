@@ -109,6 +109,8 @@ class EventoFolio(RegistroFolioServicio):
         TRASLADO = "TRASLADO", "Traslado de oficina/trámite"
         CIERRE_AUSENCIA = "CIERRE_AUSENCIA", "Cierre por ausencia"
         NOTA_ATENCION = "NOTA_ATENCION", "Nota de atención"
+        REASIGNACION_ADMIN = "REASIGNACION_ADMIN", "Reasignación administrativa"
+        RESTAURACION_ADMIN = "RESTAURACION_ADMIN", "Restauración administrativa"
 
     folio = FoliosForeignKey(Folio, on_delete=models.PROTECT, related_name="eventos")
     actor = FoliosForeignKey(
@@ -202,6 +204,27 @@ class EventoFolio(RegistroFolioServicio):
                         estado_anterior="EN_ATENCION", estado_nuevo="EN_ATENCION",
                         datos_iniciales__isnull=False, operador_responsable__isnull=False,
                         actor=models.F("operador_responsable"),
+                        asignacion_autorizante__isnull=True, oficina_contexto__isnull=False,
+                    )
+                    | models.Q(
+                        operacion="REASIGNACION_ADMIN", estado_anterior__isnull=False,
+                        estado_anterior__in=["LLAMADO", "EN_ATENCION"],
+                        estado_nuevo="EN_ESPERA",
+                        datos_iniciales__isnull=False, operador_responsable__isnull=True,
+                        asignacion_autorizante__isnull=True, oficina_contexto__isnull=False,
+                    )
+                    | models.Q(
+                        operacion="REASIGNACION_ADMIN", estado_anterior__isnull=False,
+                        estado_anterior__in=["LLAMADO", "EN_ATENCION"],
+                        estado_nuevo=models.F("estado_anterior"),
+                        datos_iniciales__isnull=False, operador_responsable__isnull=False,
+                        asignacion_autorizante__isnull=False, oficina_contexto__isnull=False,
+                    )
+                    | models.Q(
+                        operacion="RESTAURACION_ADMIN", estado_anterior__isnull=False,
+                        estado_anterior__in=["FINALIZADO", "DENEGADO", "AUSENTE"],
+                        estado_nuevo="EN_ESPERA",
+                        datos_iniciales__isnull=False, operador_responsable__isnull=True,
                         asignacion_autorizante__isnull=True, oficina_contexto__isnull=False,
                     )
                 ),

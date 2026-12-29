@@ -92,6 +92,31 @@ def resumen_evento(evento) -> list[str]:
         nota = datos.get("nota")
         if nota:
             lineas.append(f"Nota: {nota}")
+    elif evento.operacion == EventoFolio.Operacion.REASIGNACION_ADMIN:
+        modo = datos.get("modo")
+        op_ant = (
+            datos.get("operador_anterior_nombre")
+            or datos.get("operador_anterior_username")
+            or "Sin operador"
+        )
+        if modo == "cola":
+            lineas.append(f"Devuelto a cola en espera (responsable anterior: {op_ant})")
+        elif modo == "operador":
+            op_nuevo = (
+                datos.get("operador_nuevo_nombre")
+                or datos.get("operador_nuevo_username")
+                or "-"
+            )
+            lineas.append(f"Reasignado: {op_ant} → {op_nuevo}")
+        motivo = datos.get("motivo")
+        if motivo:
+            lineas.append(f"Motivo: {motivo}")
+    elif evento.operacion == EventoFolio.Operacion.RESTAURACION_ADMIN:
+        est_ant = etiqueta_estado(datos.get("estado_anterior") or evento.estado_anterior)
+        lineas.append(f"Restaurado desde {est_ant} a En espera")
+        motivo = datos.get("motivo")
+        if motivo:
+            lineas.append(f"Motivo: {motivo}")
     return lineas
 
 

@@ -1,0 +1,319 @@
+{% extends "administracion/base.html" %}
+{% block title %}Detalle de folio {{ folio_codigo }}{% endblock %}
+{% block ubicacion %}Historial e incidencias <span aria-hidden="true">/</span> {{ folio_codigo }}{% endblock %}
+
+{% block content %}
+  <p style="margin: 0 0 16px;">
+    <a class="boton secundario" href="{% url 'usuarios:admin_historial' %}">← Volver a Historial e incidencias</a>
+  </p>
+
+  <section class="tarjeta" aria-labelledby="titulo-folio-admin">
+    <div class="encabezado-folio">
+      <div>
+        <p class="ceja">Intervención administrativa</p>
+        <h1 id="titulo-folio-admin">{{ folio_codigo }}</h1>
+        <p class="introduccion">
+          Registrado el {{ folio.llegada_original|date:"d/m/Y H:i:s T" }}
+          {% if evento_cierre %} · Cerrado el {{ evento_cierre.fecha|date:"d/m/Y H:i:s T" }}{% endif %}.
+        </p>
+      </div>
+      <span class="{{ estado_clase }}">{{ folio.get_estado_display }}</span>
+    </div>
+
+    {% if alerta_operador_inactivo %}
+      <div class="error resumen" role="alert" style="margin-top: 16px;">
+        <strong>Operador responsable desactivado.</strong>
+        <p style="margin: 6px 0 0;">
+          La cuenta <strong>{{ folio.operador_responsable.username }}</strong> está desactivada mientras este folio sigue en estado {{ folio.get_estado_display }}.
+          Usa <strong>Reasignar folio</strong> para transferirlo a otro operador activo o devolverlo a la cola en espera.
+        </p>
+      </div>
+    {% endif %}
+
+    {% if puede_reasignar or puede_restaurar %}
+      <div class="acciones" style="justify-content: flex-start; margin-top: 20px; padding-top: 16px; border-top: 1px solid #e4dfdc;">
+        {% if puede_reasignar %}
+          <button type="button" class="boton primario" id="btn-reasignar-folio" onclick="document.getElementById('dialog-reasignar-folio').showModal()">Reasignar folio</button>
+        {% endif %}
+        {% if puede_restaurar %}
+          <button type="button" class="boton primario" id="btn-restaurar-folio" onclick="document.getElementById('dialog-restaurar-folio').showModal()">Restaurar a espera</button>
+        {% endif %}
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-datos-ciudadano">
+    <h2 id="titulo-datos-ciudadano">Datos del ciudadano</h2>
+    <dl class="confirmacion">
+      <div>
+        <dt>Nombre completo</dt>
+        <dd>{{ folio.nombre_completo }}</dd>
+      </div>
+      <div>
+        <dt>Correo electrónico</dt>
+        <dd>{{ folio.correo|default:"No proporcionado" }}</dd>
+      </div>
+      <div>
+        <dt>Teléfono</dt>
+        <dd>{{ folio.telefono|default:"No proporcionado" }}</dd>
+      </div>
+      <div>
+        <dt>Llegada original</dt>
+        <dd><time datetime="{{ folio.llegada_original|date:'c' }}">{{ folio.llegada_original|date:"d/m/Y H:i:s T" }}</time></dd>
+      </div>
+      <div>
+        <dt>Registrado por</dt>
+        <dd>
+          {% if registrado_por %}
+            {{ registrado_por.first_name|default:registrado_por.username }}
+            <span class="dato-secundario">{{ registrado_por.username }}</span>
+          {% else %}
+            -
+          {% endif %}
+        </dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-asignacion-admin">
+    <h2 id="titulo-asignacion-admin">Asignación actual</h2>
+    <dl class="confirmacion">
+      <div>
+        <dt>Oficina</dt>
+        <dd>
+          {{ folio.oficina.nombre }}
+          {% if not folio.oficina.activo %}<span class="dato-secundario">Oficina inactiva</span>{% endif %}
+        </dd>
+      </div>
+      <div>
+        <dt>Trámite</dt>
+        <dd>
+          {{ folio.tramite.nombre }}
+          {% if not folio.tramite.activo %}<span class="dato-secundario">Trámite inactivo</span>{% endif %}
+        </dd>
+      </div>
+      <div>
+        <dt>Operador responsable</dt>
+        <dd>
+          {% if folio.operador_responsable %}
+            {{ folio.operador_responsable.first_name|default:folio.operador_responsable.username }}
+            <span class="dato-secundario">
+              {{ folio.operador_responsable.username }}{% if not folio.operador_responsable.is_active %} · Desactivado{% endif %}
+            </span>
+          {% elif evento_cierre %}
+            Sin operador activo
+            <span class="dato-secundario">Último cierre por {{ evento_cierre.actor.first_name|default:evento_cierre.actor.username }}</span>
+          {% else %}
+            Sin asignar
+          {% endif %}
+        </dd>
+      </div>
+      <div>
+        <dt>Inicio de atención</dt>
+        <dd>
+          {% if folio.inicio_atencion %}
+            <time datetime="{{ folio.inicio_atencion|date:'c' }}">{{ folio.inicio_atencion|date:"d/m/Y H:i:s T" }}</time>
+          {% else %}
+            Sin inicio activo
+          {% endif %}
+        </dd>
+      </div>
+      <div>
+        <dt>Tiempo transcurrido</dt>
+        <dd>
+          {{ tiempo_transcurrido }}
+          {% if duracion_atencion %}
+            <span class="dato-secundario">En atención: {{ duracion_atencion }}</span>
+          {% endif %}
+        </dd>
+      </div>
+    </dl>
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-notas-admin">
+    <h2 id="titulo-notas-admin">Notas de atención y resolución</h2>
+    {% if notas_atencion %}
+      {% for nota in notas_atencion %}
+        <div class="aviso" style="margin-top: 12px;">
+          <p style="margin: 0 0 6px;"><strong>{{ nota.operacion }} · {{ nota.estado_nuevo }}</strong></p>
+          <p style="margin: 0 0 8px;">{{ nota.texto }}</p>
+          <p class="dato-secundario" style="margin: 0;">
+            {{ nota.fecha|date:"d/m/Y H:i:s T" }} · {{ nota.actor.first_name|default:nota.actor.username }} ({{ nota.actor.username }})
+          </p>
+        </div>
+      {% endfor %}
+    {% else %}
+      <p class="aviso" role="status">Todavía no hay notas registradas en este folio.</p>
+    {% endif %}
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-eventos-admin">
+    <h2 id="titulo-eventos-admin">Historial completo del folio</h2>
+    <p class="ayuda">Eventos auditables registrados del más reciente al más antiguo.</p>
+    <div class="tabla-contenedor" role="region" aria-label="Historial de eventos del folio" tabindex="0">
+      <table>
+        <caption class="solo-lectores">Historial cronológico auditable del folio</caption>
+        <thead>
+          <tr>
+            <th scope="col">Fecha y hora</th>
+            <th scope="col">Operación</th>
+            <th scope="col">Estado resultante</th>
+            <th scope="col">Actor</th>
+            <th scope="col">Oficina</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for evento in eventos %}
+            <tr>
+              <th scope="row">
+                {{ evento.fecha|date:"d/m/Y" }}
+                <span class="dato-secundario">{{ evento.fecha|date:"H:i:s T" }}</span>
+              </th>
+              <td>
+                <strong>{{ evento.get_operacion_display }}</strong>
+                {% for detalle in evento.detalles_historial %}
+                  <span class="dato-secundario">{{ detalle }}</span>
+                {% endfor %}
+              </td>
+              <td><span class="{{ evento.estado_nuevo_clase }}">{{ evento.estado_nuevo_display }}</span></td>
+              <td>
+                {{ evento.actor.first_name|default:evento.actor.username }}
+                <span class="dato-secundario">{{ evento.actor.username }}</span>
+              </td>
+              <td>{{ evento.oficina_mostrada.nombre }}</td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="5">
+                <p class="aviso" role="status">No hay eventos registrados para este folio.</p>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% if puede_reasignar %}
+    <dialog id="dialog-reasignar-folio" class="tarjeta" aria-labelledby="titulo-modal-reasignar" style="max-width: 560px; width: 100%;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+        <h2 id="titulo-modal-reasignar" style="margin: 0;">Reasignar folio</h2>
+        <button type="button" class="salir" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-reasignar-folio').close()" aria-label="Cerrar modal">✕</button>
+      </div>
+      <p class="ayuda">Puedes devolver el folio a la cola en espera conservando su llegada original o transferirlo a otro operador activo, asignado a {{ folio.oficina.nombre }} y libre.</p>
+      {% if form_reasignar.errors %}
+        <div class="error resumen" role="alert" tabindex="-1">
+          <strong>Revisa los datos de la reasignación.</strong>
+          <ul>
+            {% for field in form_reasignar %}
+              {% for error in field.errors %}
+                <li>{{ field.label }}: {{ error }}</li>
+              {% endfor %}
+            {% endfor %}
+            {% for error in form_reasignar.non_field_errors %}
+              <li>{{ error }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+      <form method="post" action="{% url 'usuarios:admin_reasignar_folio' folio.pk %}">
+        {% csrf_token %}
+        <div class="grupo grupo-campo">
+          <label for="{{ form_reasignar.destino.id_for_label }}">{{ form_reasignar.destino.label }} <span aria-hidden="true">*</span></label>
+          {{ form_reasignar.destino }}
+        </div>
+        <div class="grupo grupo-campo" id="grupo-operador-destino">
+          <label for="{{ form_reasignar.operador_destino.id_for_label }}">{{ form_reasignar.operador_destino.label }}</label>
+          {{ form_reasignar.operador_destino }}
+          {% if not operadores_elegibles %}
+            <p class="ayuda">Actualmente no hay otro operador activo, asignado a esta oficina y sin folio en curso. Puedes devolver el folio a la cola en espera.</p>
+          {% endif %}
+        </div>
+        <div class="grupo grupo-campo">
+          <label for="{{ form_reasignar.motivo.id_for_label }}">{{ form_reasignar.motivo.label }} <span aria-hidden="true">*</span></label>
+          {{ form_reasignar.motivo }}
+        </div>
+        <div class="acciones" style="margin-top: 24px;">
+          <button type="button" class="boton secundario" onclick="document.getElementById('dialog-reasignar-folio').close()">Cancelar</button>
+          <button type="submit" class="boton primario">Confirmar reasignación</button>
+        </div>
+      </form>
+    </dialog>
+  {% endif %}
+
+  {% if puede_restaurar %}
+    <dialog id="dialog-restaurar-folio" class="tarjeta" aria-labelledby="titulo-modal-restaurar" style="max-width: 540px; width: 100%;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+        <h2 id="titulo-modal-restaurar" style="margin: 0;">Restaurar folio a espera</h2>
+        <button type="button" class="salir" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-restaurar-folio').close()" aria-label="Cerrar modal">✕</button>
+      </div>
+      <p class="aviso">El folio volverá a estado En espera en {{ folio.oficina.nombre }} ({{ folio.tramite.nombre }}) conservando su llegada original.</p>
+      {% if not oficina_y_tramite_activos %}
+        <div class="error resumen" role="alert">
+          <strong>Catálogo inactivo:</strong> La oficina o el trámite del folio están desactivados. Actívalos antes de restaurar este folio.
+        </div>
+      {% endif %}
+      {% if form_restaurar.errors %}
+        <div class="error resumen" role="alert" tabindex="-1">
+          <strong>Revisa los datos de la restauración.</strong>
+          <ul>
+            {% for field in form_restaurar %}
+              {% for error in field.errors %}
+                <li>{{ field.label }}: {{ error }}</li>
+              {% endfor %}
+            {% endfor %}
+            {% for error in form_restaurar.non_field_errors %}
+              <li>{{ error }}</li>
+            {% endfor %}
+          </ul>
+        </div>
+      {% endif %}
+      <form method="post" action="{% url 'usuarios:admin_restaurar_folio' folio.pk %}">
+        {% csrf_token %}
+        <div class="grupo grupo-campo">
+          <label for="{{ form_restaurar.motivo.id_for_label }}">{{ form_restaurar.motivo.label }} <span aria-hidden="true">*</span></label>
+          {{ form_restaurar.motivo }}
+        </div>
+        <div class="acciones" style="margin-top: 24px;">
+          <button type="button" class="boton secundario" onclick="document.getElementById('dialog-restaurar-folio').close()">Cancelar</button>
+          <button type="submit" class="boton primario">Confirmar restauración</button>
+        </div>
+      </form>
+    </dialog>
+  {% endif %}
+
+  <script>
+    document.addEventListener("DOMContentLoaded", function() {
+      ["dialog-reasignar-folio", "dialog-restaurar-folio"].forEach(function(id) {
+        var modal = document.getElementById(id);
+        if (modal) {
+          modal.addEventListener("click", function(event) {
+            if (event.target === modal) modal.close();
+          });
+        }
+      });
+
+      var selectDestino = document.getElementById("id_reasignar_destino");
+      var grupoOperador = document.getElementById("grupo-operador-destino");
+      var selectOperador = document.getElementById("id_reasignar_operador");
+      function actualizarDestino() {
+        if (!selectDestino || !grupoOperador || !selectOperador) return;
+        var esOperador = selectDestino.value === "operador";
+        grupoOperador.style.display = esOperador ? "" : "none";
+        selectOperador.required = esOperador;
+      }
+      if (selectDestino) {
+        actualizarDestino();
+        selectDestino.addEventListener("change", actualizarDestino);
+      }
+
+      {% if abrir_modal == 'reasignar' %}
+        var mReasignar = document.getElementById("dialog-reasignar-folio");
+        if (mReasignar) mReasignar.showModal();
+      {% elif abrir_modal == 'restaurar' %}
+        var mRestaurar = document.getElementById("dialog-restaurar-folio");
+        if (mRestaurar) mRestaurar.showModal();
+      {% endif %}
+    });
+  </script>
+{% endblock %}

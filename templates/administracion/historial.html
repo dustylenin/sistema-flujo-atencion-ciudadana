@@ -1,0 +1,168 @@
+{% extends "administracion/base.html" %}
+{% block title %}Historial e incidencias{% endblock %}
+{% block ubicacion %}Historial e incidencias{% endblock %}
+
+{% block content %}
+  <div class="titulo-pagina">
+    <div>
+      <p class="ceja">Supervisión e intervención administrativa</p>
+      <h1>Historial e incidencias</h1>
+      <p class="introduccion">
+        Consulta global de folios del {{ fecha_desde|date:"d/m/Y" }} al {{ fecha_hasta|date:"d/m/Y" }}.
+        Desde el detalle puedes reasignar folios en curso o restaurar folios cerrados.
+      </p>
+    </div>
+    <a class="boton secundario" href="{{ url_actualizar }}">Actualizar</a>
+  </div>
+
+  <div class="dos-columnas" style="margin-bottom: 8px;" aria-label="Resumen de historial e incidencias">
+    <section class="tarjeta" aria-labelledby="resumen-total">
+      <p class="ceja" id="resumen-total">Folios en el periodo</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ resumen.total }}</p>
+      <p class="ayuda" style="margin: 0;">Cerrados en el rango: <strong>{{ resumen.cerrados }}</strong></p>
+    </section>
+    <section class="tarjeta" aria-labelledby="resumen-incidencias">
+      <p class="ceja" id="resumen-incidencias">Folios con incidencias</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ resumen.incidencias }}</p>
+      <p class="ayuda" style="margin: 0;">
+        Activos con operador desactivado: <strong>{{ resumen.operadores_inactivos }}</strong>
+      </p>
+    </section>
+  </div>
+
+  <section class="tarjeta" aria-labelledby="titulo-filtros-admin-historial">
+    <div class="acciones" style="justify-content: flex-start; margin-bottom: 16px;" role="tablist" aria-label="Vista de historial">
+      <a class="boton {% if tab == 'todos' %}primario{% else %}secundario{% endif %}" href="{% url 'usuarios:admin_historial' %}?tab=todos&amp;desde={{ filtro_desde }}&amp;hasta={{ filtro_hasta }}"{% if tab == 'todos' %} aria-current="page"{% endif %}>Todos los folios ({{ resumen.total }})</a>
+      <a class="boton {% if tab == 'incidencias' %}primario{% else %}secundario{% endif %}" href="{% url 'usuarios:admin_historial' %}?tab=incidencias&amp;desde={{ filtro_desde }}&amp;hasta={{ filtro_hasta }}"{% if tab == 'incidencias' %} aria-current="page"{% endif %}>Incidencias ({{ resumen.incidencias }})</a>
+    </div>
+
+    <h2 id="titulo-filtros-admin-historial">Filtros de búsqueda</h2>
+    {% if fecha_invalida %}
+      <p class="aviso" role="status">Alguna fecha ingresada no tenía formato válido (AAAA-MM-DD); se aplicó el rango por defecto de los últimos 7 días.</p>
+    {% endif %}
+    {% if fechas_invertidas %}
+      <p class="aviso" role="status">La fecha inicial era posterior a la fecha final; el rango se ajustó automáticamente.</p>
+    {% endif %}
+
+    <form method="get" action="{% url 'usuarios:admin_historial' %}">
+      <input type="hidden" name="tab" value="{{ tab }}">
+      <div class="dos-columnas">
+        <div class="grupo grupo-campo">
+          <label for="id_filtro_q">Buscar folio o ciudadano</label>
+          <input type="search" id="id_filtro_q" name="q" class="campo" value="{{ filtro_q }}" placeholder="Código FOL-XXXXXXXX, UUID o nombre">
+        </div>
+        <div class="grupo grupo-campo">
+          <label for="id_filtro_oficina">Oficina</label>
+          <select id="id_filtro_oficina" name="oficina" class="campo">
+            <option value="">Todas las oficinas</option>
+            {% for of in oficinas_filtro %}
+              <option value="{{ of.pk }}"{% if filtro_oficina == of.pk|stringformat:'s' %} selected{% endif %}>
+                {{ of.nombre }}{% if not of.activo %} (Inactiva){% endif %}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="dos-columnas">
+        <div class="grupo grupo-campo">
+          <label for="id_filtro_estado">Estado</label>
+          <select id="id_filtro_estado" name="estado" class="campo">
+            <option value="todos"{% if filtro_estado == 'todos' %} selected{% endif %}>Todos los estados</option>
+            {% for valor, etiqueta in estados %}
+              <option value="{{ valor }}"{% if filtro_estado == valor %} selected{% endif %}>{{ etiqueta }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="dos-columnas">
+          <div class="grupo grupo-campo">
+            <label for="id_filtro_desde">Desde</label>
+            <input type="date" id="id_filtro_desde" name="desde" class="campo" value="{{ filtro_desde }}">
+          </div>
+          <div class="grupo grupo-campo">
+            <label for="id_filtro_hasta">Hasta</label>
+            <input type="date" id="id_filtro_hasta" name="hasta" class="campo" value="{{ filtro_hasta }}">
+          </div>
+        </div>
+      </div>
+      <div class="acciones" style="justify-content: flex-start; margin-top: 20px;">
+        <button type="submit" class="boton primario">Aplicar filtros</button>
+        {% if hay_filtros %}
+          <a class="boton secundario" href="{% url 'usuarios:admin_historial' %}?tab={{ tab }}">Limpiar filtros</a>
+        {% endif %}
+      </div>
+    </form>
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-tabla-admin-historial">
+    <h2 id="titulo-tabla-admin-historial">
+      {% if tab == 'incidencias' %}Folios con incidencias{% else %}Historial global de folios{% endif %}
+    </h2>
+    {% if folios %}
+      <div class="tabla-contenedor" role="region" aria-label="Listado de folios administrativos" tabindex="0">
+        <table>
+          <caption class="solo-lectores">Listado global de folios e incidencias para intervención administrativa</caption>
+          <thead>
+            <tr>
+              <th scope="col">Folio</th>
+              <th scope="col">Ciudadano</th>
+              <th scope="col">Oficina y trámite</th>
+              <th scope="col">Responsable</th>
+              <th scope="col">Última actividad</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for folio in folios %}
+              <tr>
+                <th scope="row">
+                  {{ folio.codigo }}
+                  <span class="dato-secundario">Llegada: {{ folio.llegada_original|date:"d/m/Y H:i" }}</span>
+                </th>
+                <td>
+                  {{ folio.nombre_completo }}
+                  {% if folio.alerta_operador_inactivo %}
+                    <span class="dato-secundario"><span class="estado disponibilidad-en_pausa">Operador inactivo</span></span>
+                  {% elif folio.es_incidencia %}
+                    <span class="dato-secundario">Incidencia registrada</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <strong>{{ folio.oficina.nombre }}</strong>
+                  <span class="dato-secundario">{{ folio.tramite.nombre }}</span>
+                </td>
+                <td>
+                  {% if folio.operador_responsable %}
+                    {{ folio.operador_responsable.first_name|default:folio.operador_responsable.username }}
+                    <span class="dato-secundario">{{ folio.operador_responsable.username }}</span>
+                  {% else %}
+                    -
+                  {% endif %}
+                </td>
+                <td>{{ folio.ultimo_evento_fecha|date:"d/m/Y H:i:s T" }}</td>
+                <td><span class="{{ folio.estado_clase }}">{{ folio.get_estado_display }}</span></td>
+                <td>
+                  <a class="boton secundario" href="{% url 'usuarios:admin_detalle_historial' folio.pk %}">Ver detalle</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="paginacion" aria-label="Paginación de historial administrativo">
+        <span class="ayuda" style="margin-right: auto; align-self: center;">
+          Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }} ({{ page_obj.paginator.count }} folios)
+        </span>
+        {% if page_obj.has_previous %}
+          <a class="boton secundario" href="?{% if querystring_paginacion %}{{ querystring_paginacion }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Anterior</a>
+        {% endif %}
+        {% if page_obj.has_next %}
+          <a class="boton secundario" href="?{% if querystring_paginacion %}{{ querystring_paginacion }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Siguiente</a>
+        {% endif %}
+      </div>
+    {% else %}
+      <p class="aviso" role="status" style="margin-top: 16px;">No se encontraron folios con los filtros seleccionados.</p>
+    {% endif %}
+  </section>
+{% endblock %}
