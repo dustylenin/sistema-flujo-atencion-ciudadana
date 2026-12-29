@@ -1,0 +1,328 @@
+{% extends "administracion/base.html" %}
+{% block title %}Registro de actividad{% endblock %}
+{% block ubicacion %}Registro de actividad{% endblock %}
+
+{% block content %}
+  <div class="titulo-pagina">
+    <div>
+      <p class="ceja">Auditoría centralizada</p>
+      <h1>Registro de actividad</h1>
+      <p class="introduccion">
+        Bitácora cronológica unificada de folios, asignaciones y pausas del
+        {{ fecha_desde|date:"d/m/Y" }} al {{ fecha_hasta|date:"d/m/Y" }}.
+      </p>
+    </div>
+    <a class="boton secundario" href="{{ url_actualizar }}">Actualizar</a>
+  </div>
+
+  <div class="dos-columnas" style="margin-bottom: 8px;" aria-label="Contadores de actividad del periodo">
+    <section class="tarjeta" aria-labelledby="resumen-act-total">
+      <p class="ceja" id="resumen-act-total">Total de eventos</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ resumen.total }}</p>
+      <p class="ayuda" style="margin: 0;">Consolidados en el periodo seleccionado</p>
+    </section>
+    <section class="tarjeta" aria-labelledby="resumen-act-folios">
+      <p class="ceja" id="resumen-act-folios">Eventos de folios</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ resumen.folios }}</p>
+      <p class="ayuda" style="margin: 0;"><span class="estado estado-llamado">Folios</span> trazabilidad e intervenciones</p>
+    </section>
+    <section class="tarjeta" aria-labelledby="resumen-act-asignaciones">
+      <p class="ceja" id="resumen-act-asignaciones">Eventos de asignaciones</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ resumen.asignaciones }}</p>
+      <p class="ayuda" style="margin: 0;"><span class="estado estado-en-atencion">Asignaciones</span> altas, reactivaciones y bajas</p>
+    </section>
+    <section class="tarjeta" aria-labelledby="resumen-act-pausas">
+      <p class="ceja" id="resumen-act-pausas">Pausas y disponibilidad</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ resumen.pausas }}</p>
+      <p class="ayuda" style="margin: 0;"><span class="estado disponibilidad-en_pausa">Pausas</span> inicios y reanudaciones</p>
+    </section>
+  </div>
+
+  <section class="tarjeta" aria-labelledby="titulo-filtros-actividad">
+    <h2 id="titulo-filtros-actividad">Filtros de bitácora</h2>
+    {% if fecha_invalida %}
+      <p class="aviso" role="status">Alguna fecha ingresada no tenía formato válido (AAAA-MM-DD); se aplicó el rango por defecto de los últimos 7 días.</p>
+    {% endif %}
+    {% if fechas_invertidas %}
+      <p class="aviso" role="status">La fecha inicial era posterior a la fecha final; el rango se ajustó automáticamente.</p>
+    {% endif %}
+
+    <div class="acciones" style="justify-content: flex-start; margin-top: 12px; margin-bottom: 16px;">
+      <a class="boton secundario" href="{% url 'usuarios:admin_registro_actividad' %}?desde={{ presets.hoy_desde }}&amp;hasta={{ presets.hoy_hasta }}&amp;categoria={{ filtro_categoria }}{% if filtro_actor %}&amp;actor={{ filtro_actor }}{% endif %}{% if filtro_oficina %}&amp;oficina={{ filtro_oficina }}{% endif %}">Hoy</a>
+      <a class="boton secundario" href="{% url 'usuarios:admin_registro_actividad' %}?desde={{ presets.siete_desde }}&amp;hasta={{ presets.hoy_hasta }}&amp;categoria={{ filtro_categoria }}{% if filtro_actor %}&amp;actor={{ filtro_actor }}{% endif %}{% if filtro_oficina %}&amp;oficina={{ filtro_oficina }}{% endif %}">Últimos 7 días</a>
+      <a class="boton secundario" href="{% url 'usuarios:admin_registro_actividad' %}?desde={{ presets.treinta_desde }}&amp;hasta={{ presets.hoy_hasta }}&amp;categoria={{ filtro_categoria }}{% if filtro_actor %}&amp;actor={{ filtro_actor }}{% endif %}{% if filtro_oficina %}&amp;oficina={{ filtro_oficina }}{% endif %}">Últimos 30 días</a>
+    </div>
+
+    <form method="get" action="{% url 'usuarios:admin_registro_actividad' %}">
+      <div class="dos-columnas">
+        <div class="grupo grupo-campo">
+          <label for="id_filtro_q">Buscar texto</label>
+          <input type="search" id="id_filtro_q" name="q" class="campo" value="{{ filtro_q }}" placeholder="Actor, código FOL-XXXXXXXX, oficina o motivo">
+        </div>
+        <div class="grupo grupo-campo">
+          <label for="id_filtro_categoria">Categoría</label>
+          <select id="id_filtro_categoria" name="categoria" class="campo">
+            <option value="todas"{% if filtro_categoria == 'todas' %} selected{% endif %}>Todas las categorías</option>
+            <option value="folios"{% if filtro_categoria == 'folios' %} selected{% endif %}>Folios</option>
+            <option value="asignaciones"{% if filtro_categoria == 'asignaciones' %} selected{% endif %}>Asignaciones</option>
+            <option value="pausas"{% if filtro_categoria == 'pausas' %} selected{% endif %}>Pausas y disponibilidad</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="dos-columnas">
+        <div class="grupo grupo-campo">
+          <label for="id_filtro_actor">Actor</label>
+          <select id="id_filtro_actor" name="actor" class="campo">
+            <option value="">Todos los usuarios</option>
+            {% for u in actores_filtro %}
+              <option value="{{ u.pk }}"{% if filtro_actor == u.pk|stringformat:'s' %} selected{% endif %}>
+                {{ u.first_name|default:u.username }} ({{ u.username }}) · {{ u.get_rol_display }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="grupo grupo-campo">
+          <label for="id_filtro_oficina">Oficina</label>
+          <select id="id_filtro_oficina" name="oficina" class="campo">
+            <option value="">Todas las oficinas</option>
+            {% for of in oficinas_filtro %}
+              <option value="{{ of.pk }}"{% if filtro_oficina == of.pk|stringformat:'s' %} selected{% endif %}>
+                {{ of.nombre }}{% if not of.activo %} (Inactiva){% endif %}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <div class="dos-columnas">
+        <div class="grupo grupo-campo">
+          <label for="id_filtro_desde">Desde</label>
+          <input type="date" id="id_filtro_desde" name="desde" class="campo" value="{{ filtro_desde }}">
+        </div>
+        <div class="grupo grupo-campo">
+          <label for="id_filtro_hasta">Hasta</label>
+          <input type="date" id="id_filtro_hasta" name="hasta" class="campo" value="{{ filtro_hasta }}">
+        </div>
+      </div>
+
+      <div class="acciones" style="justify-content: flex-start; margin-top: 20px;">
+        <button type="submit" class="boton primario">Aplicar filtros</button>
+        {% if hay_filtros %}
+          <a class="boton secundario" href="{% url 'usuarios:admin_registro_actividad' %}">Limpiar filtros</a>
+        {% endif %}
+      </div>
+    </form>
+  </section>
+
+  {% if pausas_consultadas %}
+    <section class="tarjeta" aria-labelledby="titulo-pausas-operador">
+      <h2 id="titulo-pausas-operador">Resumen de pausas de {{ actor_seleccionado.first_name|default:actor_seleccionado.username }}</h2>
+      <p class="ayuda">Consulta auditable de pausas registradas en el periodo para este operador.</p>
+      <div class="tabla-contenedor" role="region" aria-label="Pausas del operador seleccionado" tabindex="0">
+        <table>
+          <caption class="solo-lectores">Pausas registradas para el operador filtrado</caption>
+          <thead>
+            <tr>
+              <th scope="col">Inicio</th>
+              <th scope="col">Fin</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Motivo</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for pausa in pausas_consultadas %}
+              <tr>
+                <th scope="row">{{ pausa.inicio|date:"d/m/Y H:i:s T" }}</th>
+                <td>{% if pausa.fin %}{{ pausa.fin|date:"d/m/Y H:i:s T" }}{% else %}En curso{% endif %}</td>
+                <td><span class="estado {% if pausa.fin %}disponibilidad-libre{% else %}disponibilidad-en_pausa{% endif %}">{% if pausa.fin %}Cerrada{% else %}Abierta{% endif %}</span></td>
+                <td>{{ pausa.motivo }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
+
+  <section class="tarjeta" aria-labelledby="titulo-tabla-actividad">
+    <h2 id="titulo-tabla-actividad">Línea de tiempo de actividad</h2>
+    {% if eventos %}
+      <div class="tabla-contenedor" role="region" aria-label="Registro de actividad del sistema" tabindex="0">
+        <table>
+          <caption class="solo-lectores">Eventos cronológicos de folios, asignaciones y pausas</caption>
+          <thead>
+            <tr>
+              <th scope="col">Fecha y hora</th>
+              <th scope="col">Categoría</th>
+              <th scope="col">Acción / Evento</th>
+              <th scope="col">Actor</th>
+              <th scope="col">Contexto</th>
+              <th scope="col">Detalle</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for ev in eventos %}
+              <tr>
+                <th scope="row">
+                  {{ ev.fecha|date:"d/m/Y" }}
+                  <span class="dato-secundario">{{ ev.fecha|date:"H:i:s T" }}</span>
+                </th>
+                <td><span class="{{ ev.categoria_clase }}">{{ ev.categoria_label }}</span></td>
+                <td>
+                  <strong>{{ ev.accion }}</strong>
+                  {% if ev.resumen_corto %}
+                    <span class="dato-secundario">{{ ev.resumen_corto }}</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {{ ev.actor_nombre }}
+                  <span class="dato-secundario">{{ ev.actor_username }} · {{ ev.actor_rol }}</span>
+                </td>
+                <td>
+                  {% if ev.folio_url %}
+                    <a href="{{ ev.folio_url }}"><strong>{{ ev.contexto_principal }}</strong></a>
+                  {% else %}
+                    <strong>{{ ev.contexto_principal }}</strong>
+                  {% endif %}
+                  <span class="dato-secundario">{{ ev.contexto_secundario }}</span>
+                </td>
+                <td>
+                  <button type="button" class="boton secundario btn-ver-detalle-actividad" data-evento-clave="{{ ev.clave }}">Ver detalle</button>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="paginacion" aria-label="Paginación del registro de actividad">
+        <span class="ayuda" style="margin-right: auto; align-self: center;">
+          Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }} ({{ page_obj.paginator.count }} eventos)
+        </span>
+        {% if page_obj.has_previous %}
+          <a class="boton secundario" href="?{% if querystring_paginacion %}{{ querystring_paginacion }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Anterior</a>
+        {% endif %}
+        {% if page_obj.has_next %}
+          <a class="boton secundario" href="?{% if querystring_paginacion %}{{ querystring_paginacion }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Siguiente</a>
+        {% endif %}
+      </div>
+    {% else %}
+      <p class="aviso" role="status" style="margin-top: 16px;">No se encontraron eventos de actividad con los filtros seleccionados.</p>
+    {% endif %}
+  </section>
+
+  <dialog id="dialog-detalle-actividad" class="tarjeta" aria-labelledby="titulo-modal-detalle-actividad" style="max-width: 600px; width: 100%;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+      <h2 id="titulo-modal-detalle-actividad" style="margin: 0;">Detalle de evento</h2>
+      <button type="button" class="salir" style="color: var(--texto); border-color: #8c8790;" onclick="document.getElementById('dialog-detalle-actividad').close()" aria-label="Cerrar modal">✕</button>
+    </div>
+    <dl class="confirmacion">
+      <div>
+        <dt>Fecha y hora</dt>
+        <dd id="modal-act-fecha">-</dd>
+      </div>
+      <div>
+        <dt>Categoría</dt>
+        <dd id="modal-act-categoria">-</dd>
+      </div>
+      <div>
+        <dt>Acción</dt>
+        <dd id="modal-act-accion">-</dd>
+      </div>
+      <div>
+        <dt>Actor</dt>
+        <dd id="modal-act-actor">-</dd>
+      </div>
+      <div>
+        <dt>Oficina</dt>
+        <dd id="modal-act-oficina">-</dd>
+      </div>
+      <div id="modal-act-folio-row" style="display: none;">
+        <dt>Folio</dt>
+        <dd><a id="modal-act-folio-link" href="#">-</a></dd>
+      </div>
+      <div id="modal-act-motivo-row" style="display: none;">
+        <dt>Motivo / Nota</dt>
+        <dd id="modal-act-motivo">-</dd>
+      </div>
+    </dl>
+    <div id="modal-act-datos-extra" style="margin-top: 16px;"></div>
+    <div class="acciones" style="margin-top: 24px;">
+      <a id="modal-act-ir-folio" class="boton primario" href="#" style="display: none;">Abrir detalle del folio</a>
+      <button type="button" class="boton secundario" onclick="document.getElementById('dialog-detalle-actividad').close()">Cerrar</button>
+    </div>
+  </dialog>
+
+  {{ detalles_pagina|json_script:"actividad-detalles-data" }}
+  <script>
+    document.addEventListener("DOMContentLoaded", function() {
+      var modal = document.getElementById("dialog-detalle-actividad");
+      var scriptDatos = document.getElementById("actividad-detalles-data");
+      var detalles = scriptDatos ? JSON.parse(scriptDatos.textContent) : {};
+
+      if (modal) {
+        modal.addEventListener("click", function(event) {
+          if (event.target === modal) modal.close();
+        });
+      }
+
+      document.querySelectorAll(".btn-ver-detalle-actividad").forEach(function(btn) {
+        btn.addEventListener("click", function() {
+          var clave = btn.getAttribute("data-evento-clave");
+          var item = detalles[clave];
+          if (!item || !modal) return;
+
+          document.getElementById("modal-act-fecha").textContent = item.fecha_texto || "-";
+          document.getElementById("modal-act-categoria").textContent = item.categoria_label || "-";
+          document.getElementById("modal-act-accion").textContent = item.accion || "-";
+          document.getElementById("modal-act-actor").textContent =
+            item.actor_nombre + " (" + item.actor_username + ") · " + item.actor_rol;
+          document.getElementById("modal-act-oficina").textContent = item.oficina || "-";
+
+          var folioRow = document.getElementById("modal-act-folio-row");
+          var folioLink = document.getElementById("modal-act-folio-link");
+          var btnIrFolio = document.getElementById("modal-act-ir-folio");
+          if (item.folio_codigo && item.folio_url) {
+            folioRow.style.display = "";
+            folioLink.textContent = item.folio_codigo;
+            folioLink.href = item.folio_url;
+            btnIrFolio.style.display = "";
+            btnIrFolio.href = item.folio_url;
+          } else {
+            folioRow.style.display = "none";
+            btnIrFolio.style.display = "none";
+          }
+
+          var motivoRow = document.getElementById("modal-act-motivo-row");
+          if (item.motivo) {
+            motivoRow.style.display = "";
+            document.getElementById("modal-act-motivo").textContent = item.motivo;
+          } else {
+            motivoRow.style.display = "none";
+          }
+
+          var contenedorExtra = document.getElementById("modal-act-datos-extra");
+          contenedorExtra.innerHTML = "";
+          if (Array.isArray(item.datos) && item.datos.length > 0) {
+            var dl = document.createElement("dl");
+            dl.className = "confirmacion";
+            item.datos.forEach(function(par) {
+              var div = document.createElement("div");
+              var dt = document.createElement("dt");
+              dt.textContent = par.etiqueta;
+              var dd = document.createElement("dd");
+              dd.textContent = par.valor;
+              div.appendChild(dt);
+              div.appendChild(dd);
+              dl.appendChild(div);
+            });
+            contenedorExtra.appendChild(dl);
+          }
+
+          modal.showModal();
+        });
+      });
+    });
+  </script>
+{% endblock %}

@@ -1,6 +1,7 @@
 from django.urls import path
 
 from folios import views as recepcion_views
+from folios import views_actividad as admin_actividad_views
 from folios import views_admin as admin_folios_views
 from folios import views_operador as operador_views
 from folios import views_recepcion as recepcion_seguimiento_views
@@ -49,4 +50,5 @@ urlpatterns = [
     path("administracion/historial/<uuid:folio_id>/", admin_folios_views.detalle_historial_admin, name="admin_detalle_historial"),
     path("administracion/historial/<uuid:folio_id>/reasignar/", admin_folios_views.reasignar_folio_admin_view, name="admin_reasignar_folio"),
     path("administracion/historial/<uuid:folio_id>/restaurar/", admin_folios_views.restaurar_folio_admin_view, name="admin_restaurar_folio"),
+    path("administracion/registro-actividad/", admin_actividad_views.registro_actividad, name="admin_registro_actividad"),
 ]
