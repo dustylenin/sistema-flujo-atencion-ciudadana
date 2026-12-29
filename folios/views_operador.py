@@ -1,11 +1,18 @@
-"""Dos pantallas propias y acciones POST que delegan en servicios verificados."""
+"""Pantallas propias del Operador, historial y acciones POST verificadas."""
+
+from datetime import date, datetime, time, timedelta
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.db import DatabaseError
-from django.shortcuts import redirect, render
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, TextField
+from django.db.models.functions import Cast, Coalesce, Lower
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
+from oficinas.models import AsignacionOperadorOficina, Oficina
 from tramites.models import Tramite
 from usuarios.acceso import requiere_rol
 from usuarios.models import Usuario
@@ -22,7 +29,14 @@ from .forms_operador import (
     FormularioTrasladarOperador,
 )
 from .lecturas_inicio_operador import consultar_inicio_actual_operador
-from .models import EventoFolio
+from .models import EventoFolio, Folio
+from .presentacion import (
+    ESTADOS_CERRADOS,
+    clase_estado,
+    codigo_folio,
+    construir_historial_y_notas,
+    formatear_duracion,
+)
 from .services_disponibilidad import (
     Disponibilidad, consultar_disponibilidad, pausar_operador, reanudar_operador,
 )
@@ -359,3 +373,242 @@ def registrar_nota(request):
 @require_POST
 def trasladar(request):
     return _procesar(request, FormularioTrasladarOperador)
+
+
+ESTADOS_HISTORIAL_OPERADOR = frozenset({
+    Folio.Estado.FINALIZADO,
+    Folio.Estado.DENEGADO,
+    Folio.Estado.AUSENTE,
+})
+ALCANCES_HISTORIAL = frozenset({"oficinas", "mios"})
+DIAS_RANGO_HISTORIAL_DEFAULT = 7
+FOLIOS_POR_PAGINA_HISTORIAL = 25
+
+
+def _parsear_fecha_iso(valor: str) -> date | None:
+    if not valor:
+        return None
+    try:
+        return date.fromisoformat(valor)
+    except ValueError:
+        return None
+
+
+@requiere_rol(Usuario.Rol.OPERADOR)
+@require_GET
+def historial_operador(request):
+    hoy = timezone.localdate()
+    tz_local = timezone.get_current_timezone()
+    fecha_desde_default = hoy - timedelta(days=DIAS_RANGO_HISTORIAL_DEFAULT - 1)
+    fecha_hasta_default = hoy
+
+    raw_desde = request.GET.get("desde", "").strip()
+    raw_hasta = request.GET.get("hasta", "").strip()
+    fecha_desde = _parsear_fecha_iso(raw_desde)
+    fecha_hasta = _parsear_fecha_iso(raw_hasta)
+    fecha_invalida = bool((raw_desde and fecha_desde is None) or (raw_hasta and fecha_hasta is None))
+
+    if fecha_desde is None:
+        fecha_desde = fecha_desde_default
+    if fecha_hasta is None:
+        fecha_hasta = fecha_hasta_default
+    if fecha_desde > fecha_hasta:
+        fecha_desde, fecha_hasta = fecha_hasta, fecha_desde
+
+    inicio_rango = timezone.make_aware(datetime.combine(fecha_desde, time.min), tz_local)
+    fin_rango = timezone.make_aware(
+        datetime.combine(fecha_hasta + timedelta(days=1), time.min), tz_local
+    )
+
+    filtro_q = request.GET.get("q", "").strip()
+    filtro_alcance = request.GET.get("alcance", "oficinas").strip().lower()
+    if filtro_alcance not in ALCANCES_HISTORIAL:
+        filtro_alcance = "oficinas"
+
+    filtro_estado = request.GET.get("estado", "todos").strip().upper()
+    if filtro_estado not in ESTADOS_HISTORIAL_OPERADOR:
+        filtro_estado = "todos"
+
+    filtro_oficina = request.GET.get("oficina", "").strip()
+    oficina_id = None
+    if filtro_oficina:
+        try:
+            oficina_id = int(filtro_oficina)
+            filtro_oficina = str(oficina_id)
+        except ValueError:
+            filtro_oficina = ""
+
+    oficinas_asignadas_ids = list(
+        AsignacionOperadorOficina.objects.filter(
+            operador=request.user,
+            activo=True,
+        ).values_list("oficina_id", flat=True)
+    )
+    oficinas_filtro = list(
+        Oficina.objects.filter(
+            Q(pk__in=oficinas_asignadas_ids)
+            | Exists(
+                EventoFolio.objects.filter(
+                    actor_id=request.user.pk,
+                    folio__oficina_id=OuterRef("pk"),
+                )
+            )
+        ).order_by(Lower("nombre"), "pk")
+    )
+
+    participacion_subquery = EventoFolio.objects.filter(
+        folio_id=OuterRef("pk"),
+        actor_id=request.user.pk,
+    )
+    ultimo_evento_qs = EventoFolio.objects.filter(folio_id=OuterRef("pk")).order_by("-fecha", "-pk")
+    ultimo_cierre_qs = EventoFolio.objects.filter(
+        folio_id=OuterRef("pk"),
+        operacion__in=[
+            EventoFolio.Operacion.RESOLUCION,
+            EventoFolio.Operacion.CIERRE_AUSENCIA,
+        ],
+    ).order_by("-fecha", "-pk")
+
+    qs_seguro = Folio.objects.filter(estado__in=ESTADOS_CERRADOS).annotate(
+        participo_operador=Exists(participacion_subquery),
+        fecha_cierre=Coalesce(
+            Subquery(ultimo_cierre_qs.values("fecha")[:1]),
+            Subquery(ultimo_evento_qs.values("fecha")[:1]),
+            F("llegada_original"),
+        ),
+        actor_cierre_username=Subquery(ultimo_cierre_qs.values("actor__username")[:1]),
+        actor_cierre_nombre=Subquery(ultimo_cierre_qs.values("actor__first_name")[:1]),
+    )
+    if filtro_alcance == "mios":
+        qs_seguro = qs_seguro.filter(participo_operador=True)
+    else:
+        qs_seguro = qs_seguro.filter(
+            Q(oficina_id__in=oficinas_asignadas_ids) | Q(participo_operador=True)
+        )
+
+    qs_rango = qs_seguro.filter(fecha_cierre__gte=inicio_rango, fecha_cierre__lt=fin_rango)
+
+    resumen = qs_rango.aggregate(
+        total=Count("id"),
+        finalizados=Count("id", filter=Q(estado=Folio.Estado.FINALIZADO)),
+        denegados=Count("id", filter=Q(estado=Folio.Estado.DENEGADO)),
+        ausentes=Count("id", filter=Q(estado=Folio.Estado.AUSENTE)),
+    )
+
+    qs = qs_rango.select_related("oficina", "tramite", "operador_responsable")
+    if filtro_q:
+        q_codigo = filtro_q[4:].strip() if filtro_q.upper().startswith("FOL-") else filtro_q
+        filtro_texto = Q(nombre_completo__icontains=filtro_q) | Q(id_texto__icontains=filtro_q)
+        if q_codigo and q_codigo != filtro_q:
+            filtro_texto |= Q(id_texto__icontains=q_codigo)
+        qs = qs.annotate(id_texto=Cast("id", output_field=TextField())).filter(filtro_texto)
+    if oficina_id is not None:
+        qs = qs.filter(oficina_id=oficina_id)
+    if filtro_estado != "todos":
+        qs = qs.filter(estado=filtro_estado)
+
+    qs = qs.order_by("-fecha_cierre", "-llegada_original", "-id")
+
+    paginator = Paginator(qs, FOLIOS_POR_PAGINA_HISTORIAL)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    for folio in page_obj.object_list:
+        folio.codigo = codigo_folio(folio.pk)
+        folio.estado_clase = clase_estado(folio.estado)
+
+    params_paginacion = request.GET.copy()
+    params_paginacion.pop("page", None)
+    querystring_paginacion = params_paginacion.urlencode()
+
+    hay_filtros = bool(
+        filtro_q
+        or filtro_oficina
+        or filtro_estado != "todos"
+        or filtro_alcance != "oficinas"
+        or fecha_desde != fecha_desde_default
+        or fecha_hasta != fecha_hasta_default
+    )
+
+    return render(
+        request,
+        "operador/historial.html",
+        {
+            "pagina": "historial",
+            "page_obj": page_obj,
+            "folios": page_obj.object_list,
+            "resumen": resumen,
+            "oficinas_filtro": oficinas_filtro,
+            "filtro_q": filtro_q,
+            "filtro_oficina": filtro_oficina,
+            "filtro_estado": filtro_estado,
+            "filtro_alcance": filtro_alcance,
+            "filtro_desde": fecha_desde.isoformat(),
+            "filtro_hasta": fecha_hasta.isoformat(),
+            "fecha_desde": fecha_desde,
+            "fecha_hasta": fecha_hasta,
+            "fecha_invalida": fecha_invalida,
+            "hay_filtros": hay_filtros,
+            "querystring_paginacion": querystring_paginacion,
+            "url_actualizar": request.get_full_path(),
+        },
+    )
+
+
+@requiere_rol(Usuario.Rol.OPERADOR)
+@require_GET
+def detalle_historial_operador(request, folio_id):
+    oficinas_asignadas_ids = list(
+        AsignacionOperadorOficina.objects.filter(
+            operador=request.user,
+            activo=True,
+        ).values_list("oficina_id", flat=True)
+    )
+    participacion_subquery = EventoFolio.objects.filter(
+        folio_id=OuterRef("pk"),
+        actor_id=request.user.pk,
+    )
+    folio = get_object_or_404(
+        Folio.objects.select_related(
+            "oficina", "tramite", "operador_responsable", "registrado_por"
+        )
+        .annotate(participo_operador=Exists(participacion_subquery))
+        .filter(
+            (Q(oficina_id__in=oficinas_asignadas_ids) & Q(estado__in=ESTADOS_CERRADOS))
+            | Q(participo_operador=True)
+        ),
+        pk=folio_id,
+    )
+
+    (
+        eventos,
+        notas_atencion,
+        evento_creacion,
+        evento_resolucion,
+        evento_cierre,
+    ) = construir_historial_y_notas(folio)
+
+    registrado_por = evento_creacion.actor if evento_creacion is not None else folio.registrado_por
+    referencia_fin = evento_cierre.fecha if evento_cierre is not None else timezone.now()
+    tiempo_transcurrido = formatear_duracion(referencia_fin - folio.llegada_original)
+    duracion_atencion = (
+        formatear_duracion(referencia_fin - folio.inicio_atencion)
+        if folio.inicio_atencion is not None
+        else None
+    )
+
+    return render(
+        request,
+        "operador/detalle_historial.html",
+        {
+            "pagina": "historial",
+            "folio": folio,
+            "folio_codigo": codigo_folio(folio.pk),
+            "estado_clase": clase_estado(folio.estado),
+            "registrado_por": registrado_por,
+            "evento_resolucion": evento_resolucion,
+            "evento_cierre": evento_cierre,
+            "tiempo_transcurrido": tiempo_transcurrido,
+            "duracion_atencion": duracion_atencion,
+            "notas_atencion": notas_atencion,
+            "eventos": eventos,
+        },
+    )

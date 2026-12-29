@@ -22,6 +22,15 @@ from .forms_recepcion import (
     FormularioTrasladarFolio,
 )
 from .models import EventoFolio, Folio, PausaOperador
+from .presentacion import (
+    CLASES_ESTADO,
+    clase_estado as _clase_estado,
+    codigo_folio,
+    construir_historial_y_notas,
+    etiqueta_estado as _etiqueta_estado,
+    formatear_duracion as _formatear_duracion,
+    resumen_evento as _resumen_evento,
+)
 from .services_recepcion_acciones import (
     ESTADOS_NO_TERMINALES,
     cerrar_por_ausencia,
@@ -30,45 +39,6 @@ from .services_recepcion_acciones import (
 )
 
 ESTADOS_VALIDOS = frozenset(Folio.Estado.values)
-CLASES_ESTADO = {
-    Folio.Estado.EN_ESPERA: "estado",
-    Folio.Estado.LLAMADO: "estado estado-llamado",
-    Folio.Estado.EN_ATENCION: "estado estado-en-atencion",
-    Folio.Estado.FINALIZADO: "estado disponibilidad-libre",
-    Folio.Estado.DENEGADO: "estado disponibilidad-en_pausa",
-    Folio.Estado.AUSENTE: "estado disponibilidad-en_pausa",
-}
-
-
-def codigo_folio(folio_id) -> str:
-    """Identificador legible derivado de la clave UUID del folio."""
-    return f"FOL-{str(folio_id).split('-')[0].upper()}"
-
-
-def _clase_estado(estado: str) -> str:
-    return CLASES_ESTADO.get(estado, "estado")
-
-
-def _etiqueta_estado(estado: str | None) -> str:
-    if not estado:
-        return "-"
-    try:
-        return Folio.Estado(estado).label
-    except ValueError:
-        return estado
-
-
-def _formatear_duracion(delta: timedelta) -> str:
-    total_segundos = max(0, int(delta.total_seconds()))
-    minutos = total_segundos // 60
-    if minutos < 1:
-        return "Menos de 1 min"
-    horas, rem_min = divmod(minutos, 60)
-    if horas == 0:
-        return f"{rem_min} min"
-    if rem_min == 0:
-        return f"{horas} h"
-    return f"{horas} h {rem_min} min"
 
 
 def _rango_dia_local():
@@ -77,49 +47,6 @@ def _rango_dia_local():
     inicio_dia = timezone.make_aware(datetime.combine(hoy, time.min), tz_local)
     fin_dia = inicio_dia + timedelta(days=1)
     return hoy, inicio_dia, fin_dia
-
-
-def _resumen_evento(evento) -> list[str]:
-    datos = evento.datos_iniciales if isinstance(evento.datos_iniciales, dict) else {}
-    lineas = []
-    if evento.operacion == EventoFolio.Operacion.EDICION_CIUDADANO:
-        anteriores = datos.get("anteriores") or {}
-        nuevos = datos.get("nuevos") or {}
-        etiquetas = (
-            ("nombre_completo", "Nombre"),
-            ("correo", "Correo"),
-            ("telefono", "Teléfono"),
-        )
-        for campo, etiqueta in etiquetas:
-            antes = anteriores.get(campo, "")
-            despues = nuevos.get(campo, "")
-            if antes != despues:
-                lineas.append(
-                    f"{etiqueta}: «{antes or 'Vacío'}» → «{despues or 'Vacío'}»"
-                )
-    elif evento.operacion == EventoFolio.Operacion.TRASLADO:
-        origen_of = datos.get("oficina_origen_nombre", "")
-        origen_tr = datos.get("tramite_origen_nombre", "")
-        destino_of = datos.get("oficina_destino_nombre", "")
-        destino_tr = datos.get("tramite_destino_nombre", "")
-        if origen_of or destino_of:
-            lineas.append(f"{origen_of} ({origen_tr}) → {destino_of} ({destino_tr})")
-        motivo = datos.get("motivo")
-        if motivo:
-            lineas.append(f"Motivo: {motivo}")
-    elif evento.operacion == EventoFolio.Operacion.CIERRE_AUSENCIA:
-        motivo = datos.get("motivo")
-        if motivo:
-            lineas.append(f"Motivo: {motivo}")
-    elif evento.operacion == EventoFolio.Operacion.RESOLUCION:
-        notas = datos.get("notas_resolucion")
-        if notas:
-            lineas.append(f"Notas: {notas}")
-    elif evento.operacion == EventoFolio.Operacion.NOTA_ATENCION:
-        nota = datos.get("nota")
-        if nota:
-            lineas.append(f"Nota: {nota}")
-    return lineas
 
 
 def _catalogos_traslado():
@@ -147,61 +74,13 @@ def _contexto_detalle_atencion(
     form_cerrar_ausencia=None,
     abrir_modal="",
 ):
-    eventos = list(
-        EventoFolio.objects.filter(folio=folio)
-        .select_related(
-            "actor",
-            "operador_responsable",
-            "oficina_contexto",
-            "asignacion_autorizante__oficina",
-        )
-        .order_by("-fecha", "-pk")
-    )
-
-    evento_creacion = None
-    evento_resolucion = None
-    evento_cierre = None
-    notas_atencion = []
-
-    for evento in eventos:
-        evento.estado_nuevo_display = _etiqueta_estado(evento.estado_nuevo)
-        evento.estado_nuevo_clase = _clase_estado(evento.estado_nuevo)
-        evento.detalles_historial = _resumen_evento(evento)
-        if evento.oficina_contexto is not None:
-            evento.oficina_mostrada = evento.oficina_contexto
-        elif (
-            evento.asignacion_autorizante is not None
-            and evento.asignacion_autorizante.oficina is not None
-        ):
-            evento.oficina_mostrada = evento.asignacion_autorizante.oficina
-        else:
-            evento.oficina_mostrada = folio.oficina
-
-        if evento.operacion == EventoFolio.Operacion.CREACION and evento_creacion is None:
-            evento_creacion = evento
-        if evento.operacion == EventoFolio.Operacion.RESOLUCION and evento_resolucion is None:
-            evento_resolucion = evento
-            if evento_cierre is None:
-                evento_cierre = evento
-        if evento.operacion == EventoFolio.Operacion.CIERRE_AUSENCIA and evento_cierre is None:
-            evento_cierre = evento
-
-        if isinstance(evento.datos_iniciales, dict):
-            texto_nota = (
-                evento.datos_iniciales.get("notas_resolucion")
-                or evento.datos_iniciales.get("nota")
-                or evento.datos_iniciales.get("notas")
-            )
-            if isinstance(texto_nota, str) and texto_nota.strip():
-                notas_atencion.append(
-                    {
-                        "texto": texto_nota.strip(),
-                        "fecha": evento.fecha,
-                        "actor": evento.actor,
-                        "operacion": evento.get_operacion_display(),
-                        "estado_nuevo": evento.estado_nuevo_display,
-                    }
-                )
+    (
+        eventos,
+        notas_atencion,
+        evento_creacion,
+        evento_resolucion,
+        evento_cierre,
+    ) = construir_historial_y_notas(folio)
 
     registrado_por = evento_creacion.actor if evento_creacion is not None else folio.registrado_por
     referencia_fin = evento_cierre.fecha if evento_cierre is not None else timezone.now()

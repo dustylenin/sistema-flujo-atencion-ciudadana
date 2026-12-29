@@ -19,6 +19,7 @@
         <p class="rol">Operador</p>
         <a class="nav-enlace{% if pagina == 'cola' %} nav-activa{% endif %}" href="{% url 'usuarios:operacion' %}"{% if pagina == 'cola' %} aria-current="page"{% endif %}>Cola de atención</a>
         <a class="nav-enlace{% if pagina == 'actual' %} nav-activa{% endif %}" href="{% url 'usuarios:operador_actual' %}"{% if pagina == 'actual' %} aria-current="page"{% endif %}>Atención actual</a>
+        <a class="nav-enlace{% if pagina == 'historial' %} nav-activa{% endif %}" href="{% url 'usuarios:operador_historial' %}"{% if pagina == 'historial' %} aria-current="page"{% endif %}>Historial</a>
       </nav>
       <div class="sesion">
         <p>Operador<br><strong>{{ user.get_username }}</strong></p>
@@ -29,7 +30,7 @@
       </div>
     </aside>
     <div class="principal">
-      <header class="cabecera">Operador <span aria-hidden="true">/</span> {% if pagina == 'cola' %}Cola de atención{% else %}Atención actual{% endif %}</header>
+      <header class="cabecera">Operador <span aria-hidden="true">/</span> {% if pagina == 'cola' %}Cola de atención{% elif pagina == 'historial' %}Historial{% else %}Atención actual{% endif %}</header>
       <main id="contenido" tabindex="-1">
         {% if messages %}<div class="mensajes" tabindex="-1" data-foco-mensajes>{% for message in messages %}<p class="aviso" role="status">{{ message }}</p>{% endfor %}</div>{% endif %}
         {% block content %}{% endblock %}

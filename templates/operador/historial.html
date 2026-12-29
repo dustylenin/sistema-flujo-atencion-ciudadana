@@ -1,0 +1,156 @@
+{% extends 'operador/base.html' %}
+{% block title %}Historial de atenciones{% endblock %}
+{% block content %}
+  <div class="titulo-pagina">
+    <div>
+      <p class="ceja">Consulta histórica</p>
+      <h1>Historial de atenciones</h1>
+      <p class="introduccion">
+        Mostrando folios cerrados del {{ fecha_desde|date:'d/m/Y' }} al {{ fecha_hasta|date:'d/m/Y' }}
+        {% if filtro_alcance == 'mios' %}(solo donde participaste){% else %}(tus oficinas activas y folios donde participaste){% endif %}.
+      </p>
+    </div>
+    <a class="boton secundario" href="{{ url_actualizar }}">Actualizar historial</a>
+  </div>
+
+  <section class="tarjeta" aria-labelledby="titulo-resumen-historial">
+    <h2 id="titulo-resumen-historial">Resumen del periodo</h2>
+    <p class="ayuda">Contadores del rango seleccionado ({{ fecha_desde|date:'d/m/Y' }} – {{ fecha_hasta|date:'d/m/Y' }}) antes de aplicar búsqueda o filtro de estado.</p>
+    <div class="dos-columnas" style="margin-top: 16px;">
+      <div class="aviso" style="margin: 0;">
+        <p class="ceja" style="margin: 0 0 4px;">Total cerrados</p>
+        <p class="nombre-ciudadano" style="margin: 0;">{{ resumen.total }}</p>
+      </div>
+      <div class="aviso" style="margin: 0;">
+        <p class="ceja" style="margin: 0 0 4px;">Finalizados</p>
+        <p class="nombre-ciudadano" style="margin: 0;">{{ resumen.finalizados }}</p>
+      </div>
+      <div class="aviso" style="margin: 0;">
+        <p class="ceja" style="margin: 0 0 4px;">Denegados</p>
+        <p class="nombre-ciudadano" style="margin: 0;">{{ resumen.denegados }}</p>
+      </div>
+      <div class="aviso" style="margin: 0;">
+        <p class="ceja" style="margin: 0 0 4px;">Ausentes</p>
+        <p class="nombre-ciudadano" style="margin: 0;">{{ resumen.ausentes }}</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-filtros-historial">
+    <h2 id="titulo-filtros-historial">Filtros de búsqueda</h2>
+    {% if fecha_invalida %}
+      <p class="aviso" role="status">Alguna fecha ingresada no tenía formato válido (AAAA-MM-DD); se aplicó el rango por defecto de los últimos 7 días.</p>
+    {% endif %}
+    <form method="get" action="{% url 'usuarios:operador_historial' %}">
+      <div class="dos-columnas">
+        <div class="grupo">
+          <label for="id_filtro_q">Buscar folio o ciudadano</label>
+          <input type="search" id="id_filtro_q" name="q" class="campo" value="{{ filtro_q }}" placeholder="Código FOL-XXXXXXXX, UUID o nombre">
+        </div>
+        <div class="grupo">
+          <label for="id_filtro_alcance">Alcance</label>
+          <select id="id_filtro_alcance" name="alcance" class="campo">
+            <option value="oficinas"{% if filtro_alcance == 'oficinas' %} selected{% endif %}>Mis oficinas activas y mis participaciones</option>
+            <option value="mios"{% if filtro_alcance == 'mios' %} selected{% endif %}>Solo mis participaciones</option>
+          </select>
+        </div>
+      </div>
+      <div class="dos-columnas">
+        <div class="grupo">
+          <label for="id_filtro_oficina">Oficina</label>
+          <select id="id_filtro_oficina" name="oficina" class="campo">
+            <option value="">Todas las oficinas visibles</option>
+            {% for of in oficinas_filtro %}
+              <option value="{{ of.pk }}"{% if filtro_oficina == of.pk|stringformat:'s' %} selected{% endif %}>{{ of.nombre }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="grupo">
+          <label for="id_filtro_estado">Estado</label>
+          <select id="id_filtro_estado" name="estado" class="campo">
+            <option value="todos"{% if filtro_estado == 'todos' %} selected{% endif %}>Todos los cerrados</option>
+            <option value="FINALIZADO"{% if filtro_estado == 'FINALIZADO' %} selected{% endif %}>Finalizado</option>
+            <option value="DENEGADO"{% if filtro_estado == 'DENEGADO' %} selected{% endif %}>Denegado</option>
+            <option value="AUSENTE"{% if filtro_estado == 'AUSENTE' %} selected{% endif %}>Ausente</option>
+          </select>
+        </div>
+      </div>
+      <div class="dos-columnas">
+        <div class="grupo">
+          <label for="id_filtro_desde">Desde</label>
+          <input type="date" id="id_filtro_desde" name="desde" class="campo" value="{{ filtro_desde }}">
+        </div>
+        <div class="grupo">
+          <label for="id_filtro_hasta">Hasta</label>
+          <input type="date" id="id_filtro_hasta" name="hasta" class="campo" value="{{ filtro_hasta }}">
+        </div>
+      </div>
+      <div class="acciones" style="justify-content: flex-start; margin-top: 20px;">
+        <button type="submit" class="boton primario">Aplicar filtros</button>
+        {% if hay_filtros %}
+          <a class="boton secundario" href="{% url 'usuarios:operador_historial' %}">Limpiar filtros</a>
+        {% endif %}
+      </div>
+    </form>
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-tabla-historial">
+    <h2 id="titulo-tabla-historial">Folios cerrados</h2>
+    {% if folios %}
+      <div class="tabla-contenedor" role="region" aria-label="Historial de folios cerrados" tabindex="0">
+        <table>
+          <caption class="solo-lectores">Listado de folios cerrados dentro del alcance del operador</caption>
+          <thead>
+            <tr>
+              <th scope="col">Folio</th>
+              <th scope="col">Ciudadano</th>
+              <th scope="col">Oficina y trámite</th>
+              <th scope="col">Cierre</th>
+              <th scope="col">Estado</th>
+              <th scope="col">Detalle</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for folio in folios %}
+              <tr>
+                <th scope="row">
+                  {{ folio.codigo }}
+                  <span class="dato-secundario">Llegada: {{ folio.llegada_original|date:'d/m/Y H:i' }}</span>
+                </th>
+                <td>{{ folio.nombre_completo }}</td>
+                <td>
+                  <strong>{{ folio.oficina.nombre }}</strong>
+                  <span class="dato-secundario">{{ folio.tramite.nombre }}</span>
+                </td>
+                <td>
+                  {{ folio.fecha_cierre|date:'d/m/Y H:i:s T' }}
+                  {% if folio.actor_cierre_username %}
+                    <span class="dato-secundario">{{ folio.actor_cierre_nombre|default:folio.actor_cierre_username }}</span>
+                  {% endif %}
+                </td>
+                <td><span class="{{ folio.estado_clase }}">{{ folio.get_estado_display }}</span></td>
+                <td>
+                  <a class="boton secundario" href="{% url 'usuarios:operador_detalle_historial' folio.pk %}">Ver detalle</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="paginacion" aria-label="Paginación de historial">
+        <span class="ayuda" style="margin-right: auto; align-self: center;">
+          Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }} ({{ page_obj.paginator.count }} folios)
+        </span>
+        {% if page_obj.has_previous %}
+          <a class="boton secundario" href="?{% if querystring_paginacion %}{{ querystring_paginacion }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Anterior</a>
+        {% endif %}
+        {% if page_obj.has_next %}
+          <a class="boton secundario" href="?{% if querystring_paginacion %}{{ querystring_paginacion }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Siguiente</a>
+        {% endif %}
+      </div>
+    {% else %}
+      <p class="aviso" role="status" style="margin-top: 16px;">No se encontraron folios cerrados con los criterios seleccionados.</p>
+    {% endif %}
+  </section>
+{% endblock %}

@@ -90,7 +90,7 @@ class InicioOperadorHTTPTests(LlamadoFixturesMixin, CatalogosPostgreSQLTestCase)
         for ruta in (self.cola, self.actual):
             pagina = self.client.get(ruta)
             nav = pagina.content.decode().split('<nav aria-label="Navegación de Operador">')[1].split('</nav>')[0]
-            self.assertEqual(nav.count('<a '), 2)
+            self.assertEqual(nav.count('<a '), 3)
             if ruta == self.actual:
                 for esperado in ("Guardar nota", "Trasladar"):
                     self.assertContains(pagina, esperado)

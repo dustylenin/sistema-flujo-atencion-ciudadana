@@ -61,14 +61,15 @@ class OperadorHTTPTests(LlamadoFixturesMixin, CatalogosPostgreSQLTestCase):
             response = self.client.get(pagina)
             html = response.content.decode()
             nav = html.split('<nav aria-label="Navegación de Operador">')[1].split('</nav>')[0]
-            self.assertEqual(nav.count('<a '), 2)
+            self.assertEqual(nav.count('<a '), 3)
             self.assertIn('href="/operacion/"', nav)
             self.assertIn('href="/operacion/actual/"', nav)
+            self.assertIn('href="/operacion/historial/"', nav)
             self.assertEqual(nav.count('aria-current="page"'), 1)
             self.assertContains(response, 'method="post" action="/salir/"')
             self.assertContains(response, 'href="#contenido"')
             self.assertContains(response, self.operador.username)
-            for texto in ("Iniciar atención", "Guardar nota", "Finalizar", "Denegar", "Historial", "<select"):
+            for texto in ("Iniciar atención", "Guardar nota", "Finalizar", "Denegar", "<select"):
                 self.assertNotContains(response, texto)
 
     def test_get_solo_consulta_y_no_crea_comprobantes(self):
