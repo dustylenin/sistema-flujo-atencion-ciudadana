@@ -17,8 +17,9 @@
       <p class="submarca">Sistema de gestión</p>
       <nav aria-label="Navegación de Recepción">
         <p class="rol">Recepción</p>
-        <a class="nav-enlace{% if seccion != 'atenciones' %} nav-activa{% endif %}" href="{% url 'usuarios:recepcion' %}"{% block pagina_actual %}{% endblock %}>Nueva atención</a>
+        <a class="nav-enlace{% if seccion != 'atenciones' and seccion != 'status' %} nav-activa{% endif %}" href="{% url 'usuarios:recepcion' %}"{% block pagina_actual %}{% endblock %}>Nueva atención</a>
         <a class="nav-enlace{% if seccion == 'atenciones' %} nav-activa{% endif %}" href="{% url 'usuarios:recepcion_atenciones' %}"{% if seccion == 'atenciones' %} aria-current="page"{% endif %}>Atenciones del día</a>
+        <a class="nav-enlace{% if seccion == 'status' %} nav-activa{% endif %}" href="{% url 'usuarios:recepcion_status' %}"{% if seccion == 'status' %} aria-current="page"{% endif %}>Status</a>
       </nav>
       <div class="sesion">
         <p>Personal de recepción<br><strong>{{ user.get_username }}</strong></p>

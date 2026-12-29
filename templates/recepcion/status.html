@@ -1,0 +1,117 @@
+{% extends "recepcion/base.html" %}
+{% block title %}Status de oficinas{% endblock %}
+{% block ubicacion %}Status{% endblock %}
+
+{% block content %}
+  <div class="titulo-pagina">
+    <div>
+      <p class="ceja">Disponibilidad operativa</p>
+      <h1>Status de oficinas</h1>
+      <p class="introduccion">Consulta la disponibilidad actual de operadores y la carga en cola por oficina. Actualizado a las {{ actualizado_en|date:"H:i:s T" }}.</p>
+    </div>
+    <a class="boton primario" href="{{ url_actualizar }}">Actualizar</a>
+  </div>
+
+  <div class="dos-columnas" style="margin-bottom: 8px;" aria-label="Resumen global de disponibilidad">
+    <section class="tarjeta" aria-labelledby="resumen-total-oficinas">
+      <p class="ceja" id="resumen-total-oficinas">Oficinas activas</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ resumen.total_oficinas }}</p>
+      <p class="ayuda" style="margin: 0;">Habilitadas en el catálogo actual</p>
+    </section>
+    <section class="tarjeta" aria-labelledby="resumen-disponibles">
+      <p class="ceja" id="resumen-disponibles">Oficinas disponibles</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ resumen.disponibles }}</p>
+      <p class="ayuda" style="margin: 0;"><span class="estado estado-en-atencion">Disponible</span> con operador activo sin pausa</p>
+    </section>
+    <section class="tarjeta" aria-labelledby="resumen-sin-disponibilidad">
+      <p class="ceja" id="resumen-sin-disponibilidad">Sin disponibilidad</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ resumen.sin_disponibilidad }}</p>
+      <p class="ayuda" style="margin: 0;">En pausa: <strong>{{ resumen.en_pausa }}</strong> · Sin operadores: <strong>{{ resumen.sin_operadores }}</strong></p>
+    </section>
+    <section class="tarjeta" aria-labelledby="resumen-en-espera">
+      <p class="ceja" id="resumen-en-espera">Folios en espera</p>
+      <p class="nombre-ciudadano" style="margin: 8px 0 4px;">{{ resumen.total_en_espera }}</p>
+      <p class="ayuda" style="margin: 0;"><span class="estado">En espera</span> en oficinas activas</p>
+    </section>
+  </div>
+
+  <section class="tarjeta" aria-labelledby="titulo-filtros">
+    <h2 id="titulo-filtros">Filtros de búsqueda</h2>
+    <p class="ayuda">Filtra las oficinas activas por nombre o disponibilidad operativa.</p>
+    <form method="get" action="{% url 'usuarios:recepcion_status' %}">
+      <div class="dos-columnas">
+        <div class="grupo">
+          <label for="filtro-q">Buscar oficina</label>
+          <input type="search" id="filtro-q" name="q" class="campo" placeholder="Nombre de la oficina" value="{{ filtro_q }}">
+        </div>
+        <div class="grupo">
+          <label for="filtro-disponibilidad">Disponibilidad</label>
+          <select id="filtro-disponibilidad" name="disponibilidad" class="campo">
+            <option value="todas"{% if filtro_disponibilidad == 'todas' %} selected{% endif %}>Todas</option>
+            <option value="disponible"{% if filtro_disponibilidad == 'disponible' %} selected{% endif %}>Disponible</option>
+            <option value="en_pausa"{% if filtro_disponibilidad == 'en_pausa' %} selected{% endif %}>En pausa</option>
+            <option value="sin_operadores"{% if filtro_disponibilidad == 'sin_operadores' %} selected{% endif %}>Sin operadores</option>
+          </select>
+        </div>
+      </div>
+      <div class="acciones" style="margin-top: 20px;">
+        {% if hay_filtros %}
+          <a class="boton secundario" href="{% url 'usuarios:recepcion_status' %}">Limpiar filtros</a>
+        {% endif %}
+        <button class="boton primario" type="submit">Aplicar filtros</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="tarjeta" aria-labelledby="titulo-tablero">
+    <h2 id="titulo-tablero">Disponibilidad por oficina</h2>
+    <p class="ayuda">Estado en tiempo real de operadores asignados y folios activos en cada oficina.</p>
+
+    <div class="tabla-contenedor" role="region" aria-label="Status de oficinas" tabindex="0">
+      <table>
+        <caption class="solo-lectores">Disponibilidad operativa y cola actual por oficina activa</caption>
+        <thead>
+          <tr>
+            <th scope="col">Oficina</th>
+            <th scope="col">Disponibilidad</th>
+            <th scope="col">Operadores</th>
+            <th scope="col">En espera</th>
+            <th scope="col">En atención</th>
+            <th scope="col">Acceso rápido</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in oficinas_status %}
+            <tr>
+              <th scope="row"><strong>{{ item.oficina.nombre }}</strong></th>
+              <td><span class="{{ item.disponibilidad_clase }}">{{ item.disponibilidad_label }}</span></td>
+              <td>
+                <strong>{{ item.operadores_total }} {% if item.operadores_total == 1 %}asignado{% else %}asignados{% endif %}</strong>
+                <span class="dato-secundario">
+                  Disponibles: {{ item.operadores_disponibles }} · En atención: {{ item.operadores_en_atencion }} · En pausa: {{ item.operadores_en_pausa }}
+                </span>
+              </td>
+              <td><strong>{{ item.en_espera }}</strong></td>
+              <td><strong>{{ item.en_atencion }}</strong></td>
+              <td>
+                <a class="boton secundario" href="{% url 'usuarios:recepcion_atenciones' %}?oficina={{ item.oficina.pk }}">Ver atenciones</a>
+              </td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="6">
+                <p class="aviso" role="status">
+                  {% if hay_filtros %}
+                    No se encontraron oficinas activas con los filtros seleccionados.
+                  {% else %}
+                    No hay oficinas activas registradas en el sistema.
+                  {% endif %}
+                </p>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

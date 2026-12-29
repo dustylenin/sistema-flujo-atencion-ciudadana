@@ -23,6 +23,7 @@ urlpatterns = [
     path("recepcion/atenciones/<uuid:folio_id>/editar-ciudadano/", recepcion_seguimiento_views.editar_ciudadano, name="recepcion_editar_ciudadano"),
     path("recepcion/atenciones/<uuid:folio_id>/trasladar/", recepcion_seguimiento_views.trasladar_folio, name="recepcion_trasladar_folio"),
     path("recepcion/atenciones/<uuid:folio_id>/cerrar-ausencia/", recepcion_seguimiento_views.cerrar_ausencia, name="recepcion_cerrar_ausencia"),
+    path("recepcion/status/", recepcion_seguimiento_views.status_oficinas, name="recepcion_status"),
     path("operacion/", operador_views.cola, name="operacion"),
     path("operacion/actual/", operador_views.actual, name="operador_actual"),
     path("operacion/llamar/", operador_views.llamar, name="operador_llamar"),

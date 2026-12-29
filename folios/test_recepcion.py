@@ -73,9 +73,10 @@ class RecepcionTests(CatalogosPostgreSQLTestCase):
         self.assertContains(response, 'name="csrfmiddlewaretoken"')
         for campo in ("nombre_completo", "correo", "telefono", "oficina", "tramite"):
             self.assertContains(response, f'for="id_{campo}"')
-        for texto in ("Llamar", "Reservar", "Trasladar", "Status"):
+        for texto in ("Llamar", "Reservar", "Trasladar"):
             self.assertNotContains(response, texto)
         self.assertContains(response, "Atenciones del día")
+        self.assertContains(response, "Status")
         self.assert_sin_registros()
 
     def test_anonimos_no_acceden_a_formulario_catalogos_ni_confirmacion(self):

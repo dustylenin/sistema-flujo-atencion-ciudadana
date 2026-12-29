@@ -5,12 +5,12 @@ from datetime import datetime, time, timedelta
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db.models import Count, Q, TextField
-from django.db.models.functions import Cast
+from django.db.models.functions import Cast, Lower
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
-from oficinas.models import Oficina
+from oficinas.models import AsignacionOperadorOficina, Oficina
 from tramites.models import Tramite
 from usuarios.acceso import requiere_rol
 from usuarios.models import Usuario
@@ -21,7 +21,7 @@ from .forms_recepcion import (
     FormularioEditarCiudadano,
     FormularioTrasladarFolio,
 )
-from .models import EventoFolio, Folio
+from .models import EventoFolio, Folio, PausaOperador
 from .services_recepcion_acciones import (
     ESTADOS_NO_TERMINALES,
     cerrar_por_ausencia,
@@ -475,4 +475,168 @@ def cerrar_ausencia(request, folio_id):
         _contexto_detalle_atencion(
             folio, form_cerrar_ausencia=form, abrir_modal="ausencia"
         ),
+    )
+
+
+DISPONIBILIDADES_FILTRO = frozenset({"todas", "disponible", "en_pausa", "sin_operadores"})
+ETIQUETAS_DISPONIBILIDAD = {
+    "disponible": ("Disponible", "estado estado-en-atencion"),
+    "en_pausa": ("En pausa", "estado disponibilidad-en_pausa"),
+    "sin_operadores": ("Sin operadores", "estado"),
+}
+
+
+@requiere_rol(Usuario.Rol.RECEPCION)
+@require_GET
+def status_oficinas(request):
+    actualizado_en = timezone.localtime()
+    filtro_q = request.GET.get("q", "").strip()
+    filtro_disponibilidad = request.GET.get("disponibilidad", "todas").strip().lower()
+    if filtro_disponibilidad not in DISPONIBILIDADES_FILTRO:
+        filtro_disponibilidad = "todas"
+
+    oficinas_activas = list(
+        Oficina.objects.filter(activo=True).order_by(Lower("nombre"), "pk")
+    )
+    oficina_ids = [oficina.pk for oficina in oficinas_activas]
+
+    operadores_por_oficina: dict[int, set[int]] = {oid: set() for oid in oficina_ids}
+    todos_operador_ids: set[int] = set()
+
+    if oficina_ids:
+        for oid, op_id in AsignacionOperadorOficina.objects.filter(
+            oficina_id__in=oficina_ids,
+            activo=True,
+            operador__rol=Usuario.Rol.OPERADOR,
+            operador__is_active=True,
+        ).values_list("oficina_id", "operador_id"):
+            operadores_por_oficina[oid].add(op_id)
+            todos_operador_ids.add(op_id)
+
+    operadores_en_pausa = (
+        set(
+            PausaOperador.objects.filter(
+                operador_id__in=todos_operador_ids,
+                fin__isnull=True,
+            ).values_list("operador_id", flat=True)
+        )
+        if todos_operador_ids
+        else set()
+    )
+
+    operadores_ocupados = (
+        set(
+            Folio.objects.filter(
+                operador_responsable_id__in=todos_operador_ids,
+                estado__in=[Folio.Estado.LLAMADO, Folio.Estado.EN_ATENCION],
+            ).values_list("operador_responsable_id", flat=True)
+        )
+        if todos_operador_ids
+        else set()
+    )
+
+    folios_por_oficina = (
+        {
+            fila["oficina_id"]: fila
+            for fila in Folio.objects.filter(
+                oficina_id__in=oficina_ids,
+                estado__in=[
+                    Folio.Estado.EN_ESPERA,
+                    Folio.Estado.LLAMADO,
+                    Folio.Estado.EN_ATENCION,
+                ],
+            )
+            .values("oficina_id")
+            .annotate(
+                en_espera=Count("id", filter=Q(estado=Folio.Estado.EN_ESPERA)),
+                llamado=Count("id", filter=Q(estado=Folio.Estado.LLAMADO)),
+                en_atencion=Count("id", filter=Q(estado=Folio.Estado.EN_ATENCION)),
+                activos_atencion=Count(
+                    "id",
+                    filter=Q(estado__in=[Folio.Estado.LLAMADO, Folio.Estado.EN_ATENCION]),
+                ),
+            )
+        }
+        if oficina_ids
+        else {}
+    )
+
+    todas_filas = []
+    resumen = {
+        "total_oficinas": len(oficinas_activas),
+        "disponibles": 0,
+        "en_pausa": 0,
+        "sin_operadores": 0,
+        "sin_disponibilidad": 0,
+        "total_en_espera": 0,
+    }
+
+    for oficina in oficinas_activas:
+        ops = operadores_por_oficina[oficina.pk]
+        total_ops = len(ops)
+        ops_pausa = sum(1 for op_id in ops if op_id in operadores_en_pausa)
+        ops_atencion = sum(
+            1 for op_id in ops if op_id not in operadores_en_pausa and op_id in operadores_ocupados
+        )
+        ops_disponibles = total_ops - ops_pausa - ops_atencion
+
+        if total_ops == 0:
+            estado_clave = "sin_operadores"
+            resumen["sin_operadores"] += 1
+            resumen["sin_disponibilidad"] += 1
+        elif ops_pausa == total_ops:
+            estado_clave = "en_pausa"
+            resumen["en_pausa"] += 1
+            resumen["sin_disponibilidad"] += 1
+        else:
+            estado_clave = "disponible"
+            resumen["disponibles"] += 1
+
+        etiqueta_estado, clase_estado = ETIQUETAS_DISPONIBILIDAD[estado_clave]
+        metricas_folios = folios_por_oficina.get(oficina.pk, {})
+        en_espera = metricas_folios.get("en_espera", 0)
+        activos_atencion = metricas_folios.get("activos_atencion", 0)
+        resumen["total_en_espera"] += en_espera
+
+        todas_filas.append(
+            {
+                "oficina": oficina,
+                "disponibilidad": estado_clave,
+                "disponibilidad_label": etiqueta_estado,
+                "disponibilidad_clase": clase_estado,
+                "operadores_total": total_ops,
+                "operadores_disponibles": ops_disponibles,
+                "operadores_en_atencion": ops_atencion,
+                "operadores_en_pausa": ops_pausa,
+                "en_espera": en_espera,
+                "en_atencion": activos_atencion,
+            }
+        )
+
+    filas_filtradas = todas_filas
+    if filtro_q:
+        q_lower = filtro_q.lower()
+        filas_filtradas = [
+            fila for fila in filas_filtradas if q_lower in fila["oficina"].nombre.lower()
+        ]
+    if filtro_disponibilidad != "todas":
+        filas_filtradas = [
+            fila for fila in filas_filtradas if fila["disponibilidad"] == filtro_disponibilidad
+        ]
+
+    hay_filtros = bool(filtro_q or filtro_disponibilidad != "todas")
+
+    return render(
+        request,
+        "recepcion/status.html",
+        {
+            "seccion": "status",
+            "actualizado_en": actualizado_en,
+            "resumen": resumen,
+            "oficinas_status": filas_filtradas,
+            "filtro_q": filtro_q,
+            "filtro_disponibilidad": filtro_disponibilidad,
+            "hay_filtros": hay_filtros,
+            "url_actualizar": request.get_full_path(),
+        },
     )
